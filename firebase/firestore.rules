@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function billing(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)/billing/subscription);
+    }
+
+    function subscriptionAllowsAccess(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/billing/subscription)
+        && (billing(userId).data.appAccess == true
+        || (
+          billing(userId).data.status in ['past_due', 'incomplete']
+          && billing(userId).data.graceUntil is timestamp
+          && request.time < billing(userId).data.graceUntil
+        ));
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+
+      match /billing/{docId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
+      match /settings/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /rateLimits/{docId} {
+        allow read, write: if false;
+      }
+
+      match /{collectionId}/{document=**} {
+        allow read, write: if isOwner(userId)
+          && !(collectionId in ['billing', 'rateLimits'])
+          && subscriptionAllowsAccess(userId);
+      }
+    }
+
+    match /stripeCustomers/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /stripeEvents/{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
