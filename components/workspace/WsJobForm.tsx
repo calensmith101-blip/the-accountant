@@ -17,6 +17,7 @@ import { ensureClientRecord } from '@/lib/clientRecords'
 
 const STATUS_OPTIONS = ['lead','quoted','approved','in_progress','invoiced','paid','complete','cancelled']
 const PRIORITY_OPTIONS = ['low','normal','high','urgent']
+const PETLET_WORK_TYPES = ['Maintenance','Garden Maintenance','Extra Approved Task','Materials','Other']
 const JOB_TYPES = ['Maintenance','Garden / Lawn','Electrical','Plumbing','Painting','Cleaning','Renovation','Other']
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -32,6 +33,8 @@ export default function WsJobForm({ wsId, id, prefillClientId }: { wsId: Workspa
   const router = useRouter()
   const user = useFirebaseUser()
   const ws = getWorkspace(wsId)
+  const isPetLet = wsId === 'petlet'
+
   const [jobNumber, setJobNumber] = useState('')
   const [numberPreview, setNumberPreview] = useState('')
   const [numberLoading, setNumberLoading] = useState(!id)
@@ -40,8 +43,10 @@ export default function WsJobForm({ wsId, id, prefillClientId }: { wsId: Workspa
     customerPhone: '', customerEmail: '',
     siteAddress: '', jobDescription: '',
     status: 'lead', priority: 'normal',
-    jobType: '',
+    jobType: isPetLet ? 'Maintenance' : '',
     startDate: '', dueDate: '',
+    petletProperty: '', petletWorkType: 'Maintenance',
+    preApproved: false,
   })
   const [docLoading, setDocLoading] = useState(!!id)
   const [saving, setSaving] = useState(false)
@@ -161,7 +166,7 @@ export default function WsJobForm({ wsId, id, prefillClientId }: { wsId: Workspa
         backupRecord('jobs', id, { ...payload, addToCalendar })
         await mirrorJobAndCalendar(id, { ...payload, addToCalendar })
         const check = await getDoc(jobRef)
-        if (!check.exists()) throw new Error('Job did not save online. Please check your internet connection and try again.')
+        if (!check.exists()) throw new Error('Job did not save online. Please check your internet/Firebase connection and try again.')
         setSaved(true)
         window.location.href = wsId === 'my-business' ? `/jobs/${id}` : `/${wsId}/jobs/${id}`
       } else {
@@ -171,7 +176,7 @@ export default function WsJobForm({ wsId, id, prefillClientId }: { wsId: Workspa
         backupRecord('jobs', jobRef.id, createPayload)
         await mirrorJobAndCalendar(jobRef.id, createPayload)
         const check = await getDoc(jobRef)
-        if (!check.exists()) throw new Error('Job did not save online. Please check your internet connection and try again.')
+        if (!check.exists()) throw new Error('Job did not save online. Please check your internet/Firebase connection and try again.')
         setSaved(true)
         window.location.href = wsId === 'my-business' ? `/jobs/${jobRef.id}` : `/${wsId}/jobs/${jobRef.id}`
       }
@@ -240,20 +245,43 @@ export default function WsJobForm({ wsId, id, prefillClientId }: { wsId: Workspa
                 'rounded-xl border px-3 py-3 text-xs font-bold',
                 ws.borderColor, ws.bgColor, ws.textColor
               )}>
-                MY BIZ
+                {ws.label === 'My Business' ? 'MY BIZ' : 'PETLET'}
               </div>
             </div>
             <p className="mt-1 text-[10px] text-zinc-500">Auto-generated — you can override it</p>
           </Field>
         </div>
 
+        {/* PetLet extras */}
+        {isPetLet && (
+          <div className="wj-section border-cyan-400/20 bg-cyan-950/20">
+            <p className="wj-section-title text-cyan-400">PetLet Details</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Property Code *">
+                <input className="wj-field" required placeholder="e.g. 36H, 9B, 22H" value={v.petletProperty} onChange={e => set('petletProperty', e.target.value)} />
+              </Field>
+              <Field label="Work Type">
+                <select className="wj-field" value={v.petletWorkType} onChange={e => set('petletWorkType', e.target.value)}>
+                  {PETLET_WORK_TYPES.map(t => <option key={t}>{t}</option>)}
+                </select>
+              </Field>
+              <label className="flex items-center gap-3 sm:col-span-2 cursor-pointer">
+                <input type="checkbox" checked={!!v.preApproved} onChange={e => set('preApproved', e.target.checked)} className="h-4 w-4 rounded accent-cyan-400" />
+                <span className="text-sm text-zinc-200">Pre-approved by PetLet</span>
+              </label>
+            </div>
+          </div>
+        )}
+
         {/* Client Details */}
         <div className="wj-section">
           <p className="wj-section-title">Client Details</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Client Name *">
-              <input className="wj-field" required placeholder="Full name or company" value={v.customerName} onChange={e => set('customerName', e.target.value)} />
-            </Field>
+            {!isPetLet && (
+              <Field label="Client Name *">
+                <input className="wj-field" required placeholder="Full name or company" value={v.customerName} onChange={e => set('customerName', e.target.value)} />
+              </Field>
+            )}
             <Field label="Phone">
               <input className="wj-field" type="tel" placeholder="04xx xxx xxx" value={v.customerPhone} onChange={e => set('customerPhone', e.target.value)} />
             </Field>
@@ -276,7 +304,7 @@ export default function WsJobForm({ wsId, id, prefillClientId }: { wsId: Workspa
             <Field label="Job Type">
               <select className="wj-field" value={v.jobType} onChange={e => set('jobType', e.target.value)}>
                 <option value="">— select —</option>
-                {JOB_TYPES.map(t => <option key={t}>{t}</option>)}
+                {(isPetLet ? PETLET_WORK_TYPES : JOB_TYPES).map(t => <option key={t}>{t}</option>)}
               </select>
             </Field>
             <Field label="Status">

@@ -1,5 +1,3 @@
-export const dynamic = 'force-dynamic'
-
 import QuoteForm from '@/components/quotes/QuoteForm'
 import { isValidWorkspace } from '@/lib/workspaces'
 

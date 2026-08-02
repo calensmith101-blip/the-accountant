@@ -5,10 +5,11 @@ import { usePathname, useRouter } from 'next/navigation'
 import { signOut as firebaseSignOut } from 'firebase/auth'
 import { auth } from '@/lib/firebase/client'
 import { cn } from '@/lib/utils'
+import BusinessSwitcher from '@/components/workspace/BusinessSwitcher'
 import {
-  LayoutDashboard, Users, Briefcase, FileText, Receipt,
+  LayoutDashboard, Users, Briefcase, FileText, Receipt, Home,
   DollarSign, PiggyBank, Package, Car, UserPlus,
-  CalendarClock, Sparkles, Settings, LogOut, Wrench, ChevronRight, CreditCard,
+  CalendarClock, Sparkles, Settings, LogOut, Wrench, ChevronRight,
 } from 'lucide-react'
 
 export const navSections = [
@@ -26,7 +27,7 @@ export const navSections = [
     label: 'Money',
     items: [
       { href: '/finance',      icon: DollarSign,       label: 'Finance'     },
-      { href: '/tax',          icon: PiggyBank,        label: 'Tax'         },
+      { href: '/tax',          icon: PiggyBank,        label: 'Tax Year Centre' },
       { href: '/materials',    icon: Package,          label: 'Materials'   },
       { href: '/travel',       icon: Car,              label: 'Travel / KM' },
     ],
@@ -65,6 +66,8 @@ export default function Sidebar() {
         </div>
       </div>
 
+      <div className="px-3 pt-3"><BusinessSwitcher /></div>
+
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {navSections.map(section => (
           <div key={section.label}>
@@ -88,10 +91,6 @@ export default function Sidebar() {
       </nav>
 
       <div className="space-y-1 border-t border-white/10 p-3">
-        <Link href="/billing" className={cn('nav-link', pathname.startsWith('/billing') && 'active')}>
-          <CreditCard className="h-4 w-4" />
-          Billing
-        </Link>
         <Link href="/settings" className={cn('nav-link', pathname.startsWith('/settings') && 'active')}>
           <Settings className="h-4 w-4" />
           Settings

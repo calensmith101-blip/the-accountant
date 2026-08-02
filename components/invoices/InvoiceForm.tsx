@@ -11,6 +11,7 @@ import { useFirebaseUser } from '@/lib/firebase/hooks'
 import { wsCollectionPath } from '@/lib/workspaces'
 import { nextNumber, peekNextNumber } from '@/lib/counters'
 import { listJobs, type JobSummary } from '@/lib/jobLookup'
+import { listMaterialsForInvoice, materialCustomerAmount, type MaterialSummary } from '@/lib/materialHelpers'
 import { formatCurrency } from '@/lib/finance'
 import { buildProfessionalDocumentHtml } from '@/lib/docTemplates'
 import { cn } from '@/lib/utils'
@@ -23,7 +24,7 @@ import {
 import { ensureClientRecord, listClients, matchesClient, type ClientSummary } from '@/lib/clientRecords'
 import { recalcWorkspaceJobTotals } from '@/lib/jobTotals'
 
-interface LineItem { id: string; description: string; qty: number; unitPrice: number; lineType: 'labour'|'material'|'travel'|'other'; total: number }
+interface LineItem { id: string; description: string; qty: number; unitPrice: number; lineType: 'labour'|'material'|'travel'|'other'; total: number; materialId?: string }
 
 function makeLineId() {
   const c = typeof globalThis !== 'undefined' ? (globalThis as any).crypto : undefined
@@ -48,7 +49,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
   const router = useRouter()
   const user = useFirebaseUser()
   const today = new Date().toISOString().slice(0, 10)
-  const privateBusinessFallbacks = { abn: '', phone: '', email: '', address: '', licenceNumber: '' }
+  const privateBusinessFallbacks = { abn: '00 000 000 000', phone: '0400 000 000', email: 'hello@example.com', address: '', licenceNumber: '' }
   const [invoiceNumber, setInvoiceNumber] = useState('')
   const [numberPreview, setNumberPreview] = useState('')
   const [numLoading, setNumLoading] = useState(!id)
@@ -68,7 +69,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
   const [siteAddress, setSiteAddress] = useState('')
   const [lines, setLines] = useState<LineItem[]>([newLine()])
   const [clientView, setClientView] = useState(true)
-  const [gstEnabled, setGstEnabled] = useState(true)
+  const [gstEnabled, setGstEnabled] = useState(wsId !== 'petlet')
   const [discountLabel, setDiscountLabel] = useState('Discount')
   const [discountAmount, setDiscountAmount] = useState(0)
   const [amountPaid, setAmountPaid] = useState(0)
@@ -88,6 +89,9 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
+  const [jobSearch, setJobSearch] = useState('')
+  const [materials, setMaterials] = useState<MaterialSummary[]>([])
+  const [materialsLoading, setMaterialsLoading] = useState(false)
 
   const subtotal = lines.reduce((a, l) => a + l.total, 0)
   const discount = Math.min(Math.max(Number(discountAmount || 0), 0), subtotal)
@@ -109,7 +113,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
       setBusinessPhone(settings.phone || (hasBusinessName ? privateBusinessFallbacks.phone : ''))
       setBusinessEmail(settings.email || (hasBusinessName ? privateBusinessFallbacks.email : ''))
       setBusinessAddress(settings.address || (hasBusinessName ? privateBusinessFallbacks.address : ''))
-      if (!id) {
+      if (!id && wsId !== 'petlet') {
         setPaymentDetails(String(settings.invoiceDefaultPaymentDetails || DEFAULT_INVOICE_PAYMENT_DETAILS).replace(/\n?Min 2 hour callout fee\.?/gi, ''))
         setNotes(settings.invoiceDefaultNotes || DEFAULT_INVOICE_NOTES)
       }
@@ -127,7 +131,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
         setClientName(d.clientName || d.customerName || ''); setClientPhone(d.clientPhone || d.customerPhone || '')
         setClientEmail(d.clientEmail || d.customerEmail || ''); setSiteAddress(d.siteAddress || '')
         setLines(d.lines?.length ? d.lines : [newLine()])
-        setGstEnabled(d.gstEnabled ?? true)
+        setGstEnabled(d.gstEnabled ?? wsId !== 'petlet')
         setDiscountLabel(d.discountLabel || 'Discount'); setDiscountAmount(Number(d.discountAmount || 0)); setAmountPaid(d.amountPaid || 0)
         setPaymentMethod(d.paymentMethod || 'Bank Transfer'); setPaymentRef(d.paymentRef || '')
         setPaymentDetails(String(d.paymentDetails || DEFAULT_INVOICE_PAYMENT_DETAILS).replace(/\n?Min 2 hour callout fee\.?/gi, ''))
@@ -168,6 +172,46 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
   const clientJobs = selectedClient
     ? jobs.filter(job => matchesClient(job, selectedClient))
     : jobs.filter(job => !clientName || String(job.customerName || '').toLowerCase() === clientName.toLowerCase())
+  const filteredClientJobs = clientJobs.filter(job => {
+    const needle = jobSearch.trim().toLowerCase()
+    if (!needle) return true
+    return [job.jobNumber, job.jobTitle, job.title, job.customerName, job.siteAddress, job.address]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(needle)
+  })
+
+  useEffect(() => {
+    if (!user || !linkedJobId) { setMaterials([]); return }
+    setMaterialsLoading(true)
+    listMaterialsForInvoice(user.uid, wsId, linkedJobId, linkedJobNumber)
+      .then(setMaterials)
+      .catch(() => setMaterials([]))
+      .finally(() => setMaterialsLoading(false))
+  }, [user, wsId, linkedJobId, linkedJobNumber])
+
+  function importMaterialsToInvoice() {
+    if (!materials.length) return
+    const existing = new Set(lines.map(l => l.materialId).filter(Boolean))
+    const materialLines = materials
+      .filter(m => !existing.has(m.id))
+      .map(m => ({
+        id: makeLineId(),
+        materialId: m.id,
+        description: [m.description || m.name || 'Material', m.supplier ? `(${m.supplier})` : ''].filter(Boolean).join(' '),
+        qty: 1,
+        unitPrice: materialCustomerAmount(m, 30),
+        lineType: 'material' as const,
+        total: materialCustomerAmount(m, 30),
+      }))
+    if (!materialLines.length) return
+    setLines(prev => {
+      const keep = prev.length === 1 && !prev[0].description && !prev[0].total ? [] : prev
+      return [...keep, ...materialLines]
+    })
+    setClientView(false)
+  }
 
   function pickClient(id: string) {
     setClientId(id)
@@ -180,6 +224,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
     setLinkedJobId('')
     setLinkedJobNumber('')
     setJobLookup('idle')
+    setJobSearch('')
   }
 
   function pickJobById(jobId: string) {
@@ -197,6 +242,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
     if (!clientPhone) setClientPhone(job.customerPhone || '')
     if (!clientEmail) setClientEmail(job.customerEmail || '')
     if (!siteAddress) setSiteAddress(job.siteAddress || '')
+    setJobSearch([job.jobNumber, job.jobTitle || job.title, job.customerName].filter(Boolean).join(' - '))
     setJobLookup('found')
   }
 
@@ -262,7 +308,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
       ])
       if (linkedJobId) await recalcWorkspaceJobTotals(user.uid, wsId, linkedJobId)
       const check = await getDoc(docRef)
-      if (!check.exists()) throw new Error('Invoice did not save online. Please check your internet connection.')
+      if (!check.exists()) throw new Error('Invoice did not save online. Please check your internet/Firebase connection.')
       setSaved(true)
       router.replace('/invoices')
       router.refresh()
@@ -305,12 +351,12 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
 
   async function emailPdf() {
     if (!clientEmail.trim()) { setError('Add the client email before sending.'); return }
+    if (!user) { setError('Sign in with an active subscription before sending email.'); return }
     setEmailing(true); setEmailStatus(''); setError('')
     try {
-      if (!user) throw new Error('Please log in first.')
-      const token = await user.getIdToken()
       const docArgs = getInvoiceDocumentArgs()
       const subject = businessName ? `${businessName} Invoice ${invoiceNumber || numberPreview}` : `Invoice ${invoiceNumber || numberPreview}`
+      const token = await user.getIdToken()
       const res = await fetch('/api/email-document', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ to: clientEmail, subject, message: `Please find attached invoice ${invoiceNumber || numberPreview}.`, filename: `${subject.replace(/[^a-z0-9-_]+/gi, '_')}.pdf`, document: docArgs }),
@@ -325,7 +371,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
 Please find attached invoice ${invoiceNumber || numberPreview}.
 
 Regards,
-${businessName || 'Your Business'}`)
+${businessName || 'Demo Property Services'}`)
       window.location.href = `mailto:${encodeURIComponent(clientEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${body}`
       setEmailStatus('Email sending is not configured, so an email draft was opened instead. Use Print PDF to save/attach the PDF.')
     } finally { setEmailing(false) }
@@ -382,10 +428,11 @@ ${businessName || 'Your Business'}`)
                 {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
-            <Field label="Job for this client (optional)">
+            <Field label="Search / select job for this client (optional)">
+              <input className="wj-field mb-2" placeholder="Search job number, client, site or title" value={jobSearch} onChange={e => setJobSearch(e.target.value)} />
               <select className={cn('wj-field', jobLookup === 'found' && 'border-green-400/40')} value={linkedJobId} onChange={e => pickJobById(e.target.value)}>
                 <option value="">No job selected</option>
-                {clientJobs.map(j => <option key={j.id} value={j.id}>{j.jobNumber || 'Job'} - {j.jobTitle || j.customerName || 'Untitled'}</option>)}
+                {filteredClientJobs.map(j => <option key={j.id} value={j.id}>{j.jobNumber || 'Job'} - {j.jobTitle || j.customerName || 'Untitled'}</option>)}
               </select>
             </Field>
             <Field label="Quote Number (optional)"><input className="wj-field" placeholder="e.g. Q-1001" value={linkedQuoteNumber} onChange={e => setLinkedQuoteNumber(e.target.value)} /></Field>
@@ -432,6 +479,23 @@ ${businessName || 'Your Business'}`)
             </div>
           )}
         </div>
+
+        {linkedJobId && wsId !== 'petlet' && (
+          <div className="wj-section border-emerald-400/25 bg-emerald-500/10">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="wj-section-title text-emerald-300">Job Materials</p>
+                <p className="text-xs text-zinc-400">Imports billable materials saved against this job at your recorded cost + markup. Default markup is 30%, and you can change it on each material.</p>
+              </div>
+              <button type="button" onClick={importMaterialsToInvoice} disabled={materialsLoading || materials.length === 0} className="wj-btn-secondary disabled:opacity-40">Import {materials.length || 0} material item(s)</button>
+            </div>
+            {materialsLoading && <p className="mt-2 text-xs text-zinc-400">Checking saved materials…</p>}
+            {!materialsLoading && materials.length > 0 && <div className="mt-3 space-y-2 text-xs text-zinc-300">
+              {materials.slice(0, 6).map(m => <div key={`${m.sourcePath}-${m.id}`} className="flex justify-between gap-3 rounded-lg bg-black/20 px-3 py-2"><span className="truncate">{m.description || m.name || 'Material'}{m.supplier ? ` · ${m.supplier}` : ''}</span><strong className="text-emerald-200">{formatCurrency(materialCustomerAmount(m, 30))}</strong></div>)}
+              {materials.length > 6 && <p className="text-zinc-500">+ {materials.length - 6} more material item(s)</p>}
+            </div>}
+          </div>
+        )}
 
         {/* Line Items - detailed/editing view only */}
         {!clientView && (

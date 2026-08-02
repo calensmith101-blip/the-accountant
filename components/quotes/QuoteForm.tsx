@@ -92,7 +92,7 @@ export default function QuoteForm({
   const router = useRouter()
   const user = useFirebaseUser()
   const today = new Date().toISOString().slice(0, 10)
-  const privateBusinessFallbacks = { abn: '', phone: '', email: '', address: '', licenceNumber: '' }
+  const privateBusinessFallbacks = { abn: '00 000 000 000', phone: '0400 000 000', email: 'hello@example.com', address: '', licenceNumber: '' }
 
   const [quoteNumber, setQuoteNumber] = useState('')
   const [numberPreview, setNumberPreview] = useState('')
@@ -102,6 +102,7 @@ export default function QuoteForm({
   const [linkedJobId, setLinkedJobId] = useState('')
   const [selectedQuoteJobIds, setSelectedQuoteJobIds] = useState<string[]>([])
   const [jobPickerId, setJobPickerId] = useState('')
+  const [jobSearch, setJobSearch] = useState('')
   const [linkedJobLookup, setLinkedJobLookup] = useState<'idle' | 'searching' | 'found' | 'notfound'>('idle')
   const [jobs, setJobs] = useState<JobSummary[]>([])
   const [clients, setClients] = useState<ClientSummary[]>([])
@@ -116,7 +117,7 @@ export default function QuoteForm({
   // Quote content
   const [scopeOfWorks, setScopeOfWorks] = useState('')
   const [lines, setLines] = useState<LineItem[]>([newLine()])
-  const [gstEnabled, setGstEnabled] = useState(true)
+  const [gstEnabled, setGstEnabled] = useState(wsId !== 'petlet')
   const [terms, setTerms] = useState(DEFAULT_QUOTE_TERMS)
   const [disclaimer, setDisclaimer] = useState(DEFAULT_QUOTE_DISCLAIMER)
   const [additionalNotes, setAdditionalNotes] = useState(DEFAULT_QUOTE_ADDITIONAL_NOTES)
@@ -158,7 +159,7 @@ export default function QuoteForm({
       setBusinessPhone(settings.phone || (hasBusinessName ? privateBusinessFallbacks.phone : ''))
       setBusinessEmail(settings.email || (hasBusinessName ? privateBusinessFallbacks.email : ''))
       setBusinessAddress(settings.address || (hasBusinessName ? privateBusinessFallbacks.address : ''))
-      if (!id) {
+      if (!id && wsId !== 'petlet') {
         setTerms(String(settings.quoteDefaultTerms || DEFAULT_QUOTE_TERMS).replace(/\n?Min 2 hour callout fee\.?/gi, ''))
         setDisclaimer(settings.quoteDefaultDisclaimer || DEFAULT_QUOTE_DISCLAIMER)
         setAdditionalNotes(settings.quoteDefaultAdditionalNotes || DEFAULT_QUOTE_ADDITIONAL_NOTES)
@@ -188,7 +189,7 @@ export default function QuoteForm({
           setSiteAddress(d.siteAddress || '')
           setScopeOfWorks(d.scopeOfWorks || '')
           setLines(d.lines?.length ? d.lines : [newLine()])
-          setGstEnabled(d.gstEnabled ?? true)
+          setGstEnabled(d.gstEnabled ?? wsId !== 'petlet')
           setTerms(String(d.terms || DEFAULT_QUOTE_TERMS).replace(/\n?Min 2 hour callout fee\.?/gi, ''))
           setDisclaimer(d.disclaimer || DEFAULT_QUOTE_DISCLAIMER)
           setAdditionalNotes(d.additionalNotes || DEFAULT_QUOTE_ADDITIONAL_NOTES)
@@ -239,6 +240,15 @@ export default function QuoteForm({
   const clientJobs = selectedClient
     ? jobs.filter(job => matchesClient(job, selectedClient))
     : jobs.filter(job => !clientName || String(job.customerName || '').toLowerCase() === clientName.toLowerCase())
+  const filteredClientJobs = clientJobs.filter(job => {
+    const needle = jobSearch.trim().toLowerCase()
+    if (!needle) return true
+    return [job.jobNumber, job.jobTitle, job.title, job.customerName, job.siteAddress, job.address]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(needle)
+  })
   const selectedQuoteJobs = selectedQuoteJobIds
     .map(jobId => jobs.find(job => job.id === jobId))
     .filter(Boolean) as JobSummary[]
@@ -266,6 +276,7 @@ export default function QuoteForm({
       return next
     })
     setJobPickerId('')
+    setJobSearch('')
     if (!clientId) setClientId((job as any).clientId || (job as any).customerId || '')
     if (!clientName) setClientName(job.customerName || '')
     if (!clientPhone) setClientPhone(job.customerPhone || '')
@@ -429,7 +440,7 @@ export default function QuoteForm({
       ])
       await Promise.all(selectedJobIdsForSave.map(jobId => recalcWorkspaceJobTotals(user.uid, wsId, jobId)))
       const check = await getDoc(docRef)
-      if (!check.exists()) throw new Error('Quote did not save online. Please check your internet connection.')
+      if (!check.exists()) throw new Error('Quote did not save online. Please check your internet/Firebase connection.')
       setSaved(true)
       router.replace('/quotes')
       router.refresh()
@@ -476,12 +487,12 @@ export default function QuoteForm({
 
   async function emailPdf() {
     if (!clientEmail.trim()) { setError('Add the client email before sending.'); return }
+    if (!user) { setError('Sign in with an active subscription before sending email.'); return }
     setEmailing(true); setEmailStatus(''); setError('')
     try {
-      if (!user) throw new Error('Please log in first.')
-      const token = await user.getIdToken()
       const docArgs = getQuoteDocumentArgs()
       const subject = businessName ? `${businessName} Quote ${quoteNumber || numberPreview}` : `Quote ${quoteNumber || numberPreview}`
+      const token = await user.getIdToken()
       const res = await fetch('/api/email-document', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ to: clientEmail, subject, message: `Please find attached quote ${quoteNumber || numberPreview}.`, filename: `${subject.replace(/[^a-z0-9-_]+/gi, '_')}.pdf`, document: docArgs }),
@@ -496,7 +507,7 @@ export default function QuoteForm({
 Please find attached quote ${quoteNumber || numberPreview}.
 
 Regards,
-${businessName || 'Your Business'}`)
+${businessName || 'Demo Property Services'}`)
       window.location.href = `mailto:${encodeURIComponent(clientEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${body}`
       setEmailStatus('Email sending is not configured, so an email draft was opened instead. Use Print PDF to save/attach the PDF.')
     } finally { setEmailing(false) }
@@ -566,10 +577,11 @@ ${businessName || 'Your Business'}`)
                 {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
-            <Field label="Add job to this quote (optional)">
+            <Field label="Search / add job to this quote (optional)">
+              <input className="wj-field mb-2" placeholder="Search job number, client, site or title" value={jobSearch} onChange={e => setJobSearch(e.target.value)} />
               <select className={cn('wj-field', linkedJobLookup === 'found' && 'border-green-400/40')} value={jobPickerId} onChange={e => { setJobPickerId(e.target.value); pickJobById(e.target.value) }}>
                 <option value="">Select a job to add</option>
-                {clientJobs.filter(j => !selectedQuoteJobIds.includes(j.id)).map(j => <option key={j.id} value={j.id}>{j.jobNumber || 'Job'} - {j.jobTitle || j.customerName || 'Untitled'}</option>)}
+                {filteredClientJobs.filter(j => !selectedQuoteJobIds.includes(j.id)).map(j => <option key={j.id} value={j.id}>{j.jobNumber || 'Job'} - {j.jobTitle || j.customerName || 'Untitled'}</option>)}
               </select>
             </Field>
           </div>
@@ -740,6 +752,7 @@ ${businessName || 'Your Business'}`)
           <p className="wj-gst-title">GST</p>
           <div className="flex items-center justify-between">
             <Toggle checked={gstEnabled} onChange={setGstEnabled} label={gstEnabled ? 'GST applies (10%)' : 'No GST'} />
+            {wsId === 'petlet' && <span className="text-xs text-orange-400">PetLet — No GST by default</span>}
           </div>
         </div>
 

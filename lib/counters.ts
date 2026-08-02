@@ -12,7 +12,7 @@ import {
 
 const START = 1000
 
-function withTimeout<T>(promise: Promise<T>, ms = 5000, message = 'Cloud counter timed out'): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms = 5000, message = 'Firebase counter timed out'): Promise<T> {
   return Promise.race([
     promise,
     new Promise<T>((_, reject) => setTimeout(() => reject(new Error(message)), ms)),
@@ -20,9 +20,8 @@ function withTimeout<T>(promise: Promise<T>, ms = 5000, message = 'Cloud counter
 }
 
 function fallbackNumber(wsId: string, type: 'job' | 'quote' | 'invoice') {
-  const suffix = Date.now().toString().slice(-5)
   const pre = PREFIX[wsId]?.[type] ?? type.toUpperCase()
-  return `${pre}-${suffix}`
+  return `${pre}-${START + 1}`
 }
 
 function counterPath(uid: string, wsId: string, type: 'job' | 'quote' | 'invoice') {
@@ -31,6 +30,7 @@ function counterPath(uid: string, wsId: string, type: 'job' | 'quote' | 'invoice
 
 const PREFIX: Record<string, Record<string, string>> = {
   'my-business': { job: 'J', quote: 'Q', invoice: 'INV' },
+  'petlet':      { job: 'PJ', quote: 'PQ', invoice: 'PL' },
 }
 
 function makeNumber(wsId: string, type: 'job' | 'quote' | 'invoice', n: number): string {

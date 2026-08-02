@@ -5,6 +5,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth'
 import { collection, doc, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { auth, db, jobSubPath, userCollectionPath } from '@/lib/firebase/client'
 import { DEMO_USER, findDemoDoc, getDemoCollection, type DemoUser } from '@/lib/demo/data'
+import { useClientAccess } from '@/lib/billing/clientAccess'
 
 type AppUser = User | DemoUser
 
@@ -12,10 +13,17 @@ export function useDemoUser() {
   return DEMO_USER
 }
 
-export function useFirebaseUser() {
+export function useRawFirebaseUser() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
   useEffect(() => onAuthStateChanged(auth, setUser), [])
   return user
+}
+
+export function useFirebaseUser() {
+  const user = useRawFirebaseUser()
+  const access = useClientAccess()
+  if (user === undefined) return undefined
+  return access.demoMode ? null : user
 }
 
 export function useUserCollection<T = any>(collectionName: string, sortField = 'createdAt') {
@@ -49,7 +57,6 @@ export function useUserCollection<T = any>(collectionName: string, sortField = '
   return { user: (user || DEMO_USER) as AppUser, data, loading, error, demoMode: !user }
 }
 
-/** Listen to a single job document, or return sample data in demo mode. */
 export function useJob(jobId: string | undefined) {
   const user = useFirebaseUser()
   const [job, setJob] = useState<any>(null)
@@ -82,7 +89,6 @@ export function useJob(jobId: string | undefined) {
   return { user: (user || DEMO_USER) as AppUser, job, loading, demoMode: !user }
 }
 
-/** Listen to a sub-collection under a job: users/{uid}/jobs/{jobId}/{sub}. */
 export function useJobSubCollection<T = any>(
   jobId: string | undefined,
   subCollection: string,
@@ -124,7 +130,6 @@ export function useJobSubCollection<T = any>(
   return { user: (user || DEMO_USER) as AppUser, data, loading, error, demoMode: !user }
 }
 
-/** Listen to a workspace collection: users/{uid}/workspaces/{wsId}/{collectionName}. */
 export function useWorkspaceCollection<T = any>(
   wsId: string,
   collectionName: string,
@@ -169,7 +174,6 @@ export function useWorkspaceCollection<T = any>(
   return { user: (user || DEMO_USER) as AppUser, data, loading, error, demoMode: !user }
 }
 
-/** Listen to a single workspace job document. */
 export function useWorkspaceJob(wsId: string, jobId: string | undefined) {
   const user = useFirebaseUser()
   const [job, setJob] = useState<any>(null)
@@ -209,7 +213,6 @@ export function useWorkspaceJob(wsId: string, jobId: string | undefined) {
   return { user: (user || DEMO_USER) as AppUser, job, loading, error, demoMode: !user }
 }
 
-/** Listen to a sub-collection under a workspace job. */
 export function useWorkspaceJobSub<T = any>(
   wsId: string,
   jobId: string | undefined,

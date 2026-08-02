@@ -1,4 +1,2 @@
-export const dynamic = 'force-dynamic'
-
-import FinancePage from '@/components/firebase/FinancePage'
-export default function Page(){ return <FinancePage taxMode /> }
+import TaxCentrePage from '@/components/firebase/TaxCentrePage'
+export default function Page(){ return <TaxCentrePage /> }

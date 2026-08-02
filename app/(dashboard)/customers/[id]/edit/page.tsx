@@ -1,5 +1,3 @@
-export const dynamic = 'force-dynamic'
-
 import CrudForm from '@/components/firebase/CrudForm'
 import { configs } from '@/lib/appConfig'
 

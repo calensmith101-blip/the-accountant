@@ -23,6 +23,7 @@ export interface JobSummary {
   address?: string
   jobDescription?: string
   description?: string
+  petletProperty?: string
   workspaceId?: string
   sourcePath?: 'workspace' | 'flat'
 }

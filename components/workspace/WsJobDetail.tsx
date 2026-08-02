@@ -18,6 +18,7 @@ import {
 import { formatCurrency } from '@/lib/finance'
 import { cn, jobStatusLabel, priorityColor, statusColor } from '@/lib/utils'
 import type { JobSubTab, JobStatus } from '@/types/app'
+import { exportPetLetInvoice } from '@/components/workspace/PetLetInvoice'
 import { removeBackupRecord } from '@/lib/localBackup'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -141,7 +142,132 @@ function FinancialSummary({ job }: { job: any }) {
   )
 }
 
-// ── Standard Labour tab ─────────────────────────────────────────
+// ── PetLet Labour tab (extended fields) ───────────────────────────────────────
+
+const PETLET_WORK_TYPES = ['Maintenance', 'Garden Maintenance', 'Extra Approved Task', 'Materials', 'Other']
+
+function PetLetLabourTab({ jobId, uid, wsId }: { jobId: string; uid: string; wsId: string }) {
+  const { data: items, loading } = useWorkspaceJobSub<any>(wsId, jobId, 'labour', 'date')
+  const today = new Date().toISOString().slice(0, 10)
+  const EMPTY = { date: today, petletProperty: '', workType: 'Maintenance', description: '', hours: '', rate: '', amount: '', receiptAttached: false, preApproved: false, notes: '' }
+  const [addV, setAddV] = useState(EMPTY)
+  const [addSaving, setAddSaving] = useState(false)
+
+  async function create(close: () => void) {
+    if (!addV.description) return
+    setAddSaving(true)
+    const amount = Number(addV.amount) || (Number(addV.hours || 0) * Number(addV.rate || 0))
+    await addDoc(collection(db, wsJobSubPath(uid, wsId, jobId, 'labour')), {
+      ...addV, hours: Number(addV.hours || 0), rate: Number(addV.rate || 0), amount, totalCost: amount,
+      jobId, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    })
+    recalcTotals(uid, wsId, jobId).catch(console.error)
+    setAddV(EMPTY); setAddSaving(false); close()
+  }
+
+  async function save(id: string, vals: any) {
+    const amount = Number(vals.amount) || (Number(vals.hours || 0) * Number(vals.rate || 0))
+    await updateDoc(doc(db, wsJobSubPath(uid, wsId, jobId, 'labour'), id), { ...vals, amount, totalCost: amount, updatedAt: serverTimestamp() })
+    recalcTotals(uid, wsId, jobId).catch(console.error)
+  }
+
+  async function remove(id: string) {
+    if (!confirm('Delete this entry?')) return
+    await deleteDoc(doc(db, wsJobSubPath(uid, wsId, jobId, 'labour'), id))
+    recalcTotals(uid, wsId, jobId).catch(console.error)
+  }
+
+  const total = items.reduce((a, l) => a + Number(l.amount || l.totalCost || 0), 0)
+
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <AddPanel label="Log Work" icon={Clock}>
+          {close => (
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FL label="Date"><input className="wj-input" type="date" value={addV.date} onChange={e => setAddV(p => ({...p, date: e.target.value}))} /></FL>
+                <FL label="Property code"><input className="wj-input" placeholder="e.g. 36H, 9B" value={addV.petletProperty} onChange={e => setAddV(p => ({...p, petletProperty: e.target.value}))} /></FL>
+                <FL label="Work type">
+                  <select className="wj-input" value={addV.workType} onChange={e => setAddV(p => ({...p, workType: e.target.value}))}>
+                    {PETLET_WORK_TYPES.map(t => <option key={t}>{t}</option>)}
+                  </select>
+                </FL>
+                <FL label="Description *"><input className="wj-input sm:col-span-2" placeholder="What was done" value={addV.description} onChange={e => setAddV(p => ({...p, description: e.target.value}))} /></FL>
+                <FL label="Qty / Hours"><input className="wj-input" type="number" step="0.25" value={addV.hours} onChange={e => setAddV(p => ({...p, hours: e.target.value, amount: String(Number(e.target.value||0)*Number(p.rate||0))}))} /></FL>
+                <FL label="Rate ($)"><input className="wj-input" type="number" value={addV.rate} onChange={e => setAddV(p => ({...p, rate: e.target.value, amount: String(Number(p.hours||0)*Number(e.target.value||0))}))} /></FL>
+                <FL label="Amount ($)"><input className="wj-input" type="number" value={addV.amount} onChange={e => setAddV(p => ({...p, amount: e.target.value}))} /></FL>
+                <FL label="Notes"><input className="wj-input" value={addV.notes} onChange={e => setAddV(p => ({...p, notes: e.target.value}))} /></FL>
+                <div className="flex gap-4 sm:col-span-2">
+                  <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={addV.receiptAttached} onChange={e => setAddV(p => ({...p, receiptAttached: e.target.checked}))} /> Receipt attached</label>
+                  <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={addV.preApproved} onChange={e => setAddV(p => ({...p, preApproved: e.target.checked}))} /> Pre-approved</label>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button className="wj-btn-primary" disabled={addSaving || !addV.description} onClick={() => create(close)}>{addSaving ? 'Saving…' : 'Save Entry'}</button>
+                <button className="wj-btn-ghost" onClick={close}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </AddPanel>
+      </div>
+
+      {!loading && items.length > 0 && (
+        <div className="rounded-xl border border-white/10 bg-cyan-400/5 px-4 py-2 text-sm">
+          <span className="text-zinc-400">Total: </span><strong className="text-cyan-300">{formatCurrency(total)}</strong>
+        </div>
+      )}
+
+      {loading && <div className="wj-card p-4 text-sm text-zinc-500">Loading…</div>}
+      {!loading && items.length === 0 && <div className="wj-card p-6 text-center text-sm text-zinc-500">No work entries yet.</div>}
+
+      {items.map(item => (
+        <EditableCard key={item.id} item={item} onSave={save} onDelete={remove}
+          defaults={i => ({ date: i.date || today, petletProperty: i.petletProperty || '', workType: i.workType || 'Maintenance', description: i.description || '', hours: String(i.hours || ''), rate: String(i.rate || ''), amount: String(i.amount || i.totalCost || ''), receiptAttached: !!i.receiptAttached, preApproved: !!i.preApproved, notes: i.notes || '' })}
+          view={
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {item.petletProperty && <span className="font-mono text-xs font-bold text-cyan-300 bg-cyan-400/10 px-2 py-0.5 rounded">{item.petletProperty}</span>}
+                <span className="wj-badge">{item.workType}</span>
+                {item.date && <span className="flex items-center gap-1 text-xs text-zinc-500"><Calendar className="h-3 w-3" />{item.date}</span>}
+                <span className="ml-auto font-bold text-cyan-300">{formatCurrency(item.amount || item.totalCost)}</span>
+              </div>
+              <p className="mt-1 text-sm">{item.description}</p>
+              <div className="mt-1 flex flex-wrap gap-3 text-xs text-zinc-500">
+                {item.hours > 0 && <span><Clock className="inline h-3 w-3" /> {item.hours}h</span>}
+                {item.rate > 0 && <span>@ {formatCurrency(item.rate)}</span>}
+                {item.receiptAttached && <span className="text-green-400">✓ Receipt</span>}
+                {item.preApproved && <span className="text-cyan-400">✓ Pre-approved</span>}
+              </div>
+            </div>
+          }
+          editForm={(vals, set) => (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FL label="Date"><input className="wj-input" type="date" value={vals.date} onChange={e => set({...vals, date: e.target.value})} /></FL>
+              <FL label="Property"><input className="wj-input" value={vals.petletProperty} onChange={e => set({...vals, petletProperty: e.target.value})} /></FL>
+              <FL label="Work type">
+                <select className="wj-input" value={vals.workType} onChange={e => set({...vals, workType: e.target.value})}>
+                  {PETLET_WORK_TYPES.map(t => <option key={t}>{t}</option>)}
+                </select>
+              </FL>
+              <FL label="Description"><input className="wj-input sm:col-span-2" value={vals.description} onChange={e => set({...vals, description: e.target.value})} /></FL>
+              <FL label="Hours"><input className="wj-input" type="number" step="0.25" value={vals.hours} onChange={e => set({...vals, hours: e.target.value, amount: String(Number(e.target.value||0)*Number(vals.rate||0))})} /></FL>
+              <FL label="Rate ($)"><input className="wj-input" type="number" value={vals.rate} onChange={e => set({...vals, rate: e.target.value, amount: String(Number(vals.hours||0)*Number(e.target.value||0))})} /></FL>
+              <FL label="Amount ($)"><input className="wj-input" type="number" value={vals.amount} onChange={e => set({...vals, amount: e.target.value})} /></FL>
+              <FL label="Notes"><input className="wj-input" value={vals.notes} onChange={e => set({...vals, notes: e.target.value})} /></FL>
+              <div className="flex gap-4 sm:col-span-2">
+                <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={vals.receiptAttached} onChange={e => set({...vals, receiptAttached: e.target.checked})} /> Receipt</label>
+                <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={vals.preApproved} onChange={e => set({...vals, preApproved: e.target.checked})} /> Pre-approved</label>
+              </div>
+            </div>
+          )}
+        />
+      ))}
+    </div>
+  )
+}
+
+// ── Standard Labour tab (My Business) ─────────────────────────────────────────
 
 function LabourTab({ jobId, uid, wsId }: { jobId: string; uid: string; wsId: string }) {
   const { data: items, loading } = useWorkspaceJobSub<any>(wsId, jobId, 'labour', 'date')
@@ -326,15 +452,20 @@ export default function WsJobDetail({ wsId }: { wsId: WorkspaceId }) {
       const base = `users/${uid}/workspaces/${wsId}/jobs/${jobId}`
       const labourSnap = await getDocs(collection(db, `${base}/labour`))
       const labour = labourSnap.docs.map(d => d.data())
-      const [qS, iS, mS, pS, eS] = await Promise.all([
+      if (wsId === 'petlet') {
+        exportPetLetInvoice(job, labour)
+      } else {
+        // Generic export for My Business
+        const [qS, iS, mS, pS, eS] = await Promise.all([
           getDocs(collection(db, `${base}/quotes`)),
           getDocs(collection(db, `${base}/invoices`)),
           getDocs(collection(db, `${base}/materials`)),
           getDocs(collection(db, `${base}/payments`)),
           getDocs(collection(db, `${base}/events`)),
-      ])
-      const { exportMyBusinessJobPack } = await import('@/components/workspace/MyBusinessExport')
-      exportMyBusinessJobPack(job, qS.docs.map(d=>d.data()), iS.docs.map(d=>d.data()), mS.docs.map(d=>d.data()), labour, pS.docs.map(d=>d.data()), eS.docs.map(d=>d.data()))
+        ])
+        const { exportMyBusinessJobPack } = await import('@/components/workspace/MyBusinessExport')
+        exportMyBusinessJobPack(job, qS.docs.map(d=>d.data()), iS.docs.map(d=>d.data()), mS.docs.map(d=>d.data()), labour, pS.docs.map(d=>d.data()), eS.docs.map(d=>d.data()))
+      }
     } catch (e) { console.error(e) }
     setExporting(false)
   }
@@ -352,6 +483,11 @@ export default function WsJobDetail({ wsId }: { wsId: WorkspaceId }) {
       ['Customer', job.customerName], ['Phone', job.customerPhone], ['Email', job.customerEmail],
       ['Site address', job.siteAddress], ['Start date', job.startDate], ['Due date', job.dueDate],
       ['Description', job.jobDescription],
+      ...(wsId === 'petlet' ? [
+        ['Property code', job.petletProperty],
+        ['Work type', job.petletWorkType],
+        ['Pre-approved', job.preApproved ? 'Yes' : 'No'],
+      ] : []),
     ].filter(([, v]) => v)
     return (
       <div className="space-y-4">
@@ -392,6 +528,7 @@ export default function WsJobDetail({ wsId }: { wsId: WorkspaceId }) {
           </Link>
           <h1 className="text-2xl font-black tracking-tight">{job.jobTitle}</h1>
           <p className="mt-0.5 text-sm text-zinc-400">{job.customerName}{job.siteAddress ? ` · ${job.siteAddress}` : ''}</p>
+          {job.petletProperty && <p className="mt-0.5 text-xs font-mono text-cyan-300">Property: {job.petletProperty}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <StatusBadge status={job.status} />
             <span className={cn('wj-badge capitalize', priorityColor[job.priority] ?? '')}>{job.priority ?? 'normal'}</span>
@@ -400,7 +537,7 @@ export default function WsJobDetail({ wsId }: { wsId: WorkspaceId }) {
         <div className="flex gap-2 sm:flex-col sm:items-end">
           <Link href={`${basePath}/jobs/${jobId}/edit`} className="wj-btn-secondary"><Edit className="h-4 w-4" /> Edit</Link>
           <button onClick={handleExport} disabled={exporting} className="wj-btn-ghost border border-white/10">
-            <Download className="h-4 w-4" /> Export Pack
+            <Download className="h-4 w-4" /> {wsId === 'petlet' ? 'PetLet Invoice' : 'Export Pack'}
           </button>
         </div>
       </div>
@@ -420,7 +557,8 @@ export default function WsJobDetail({ wsId }: { wsId: WorkspaceId }) {
 
       <div>
         {tab === 'overview' && <OverviewTab />}
-        {tab === 'labour' && <LabourTab jobId={jobId} uid={uid} wsId={wsId} />}
+        {tab === 'labour' && wsId === 'petlet' && <PetLetLabourTab jobId={jobId} uid={uid} wsId={wsId} />}
+        {tab === 'labour' && wsId !== 'petlet' && <LabourTab jobId={jobId} uid={uid} wsId={wsId} />}
         {tab === 'events' && <NotesTab jobId={jobId} uid={uid} wsId={wsId} />}
         {/* Quotes and invoices open the same full forms as the home screens. */}
         {tab === 'quotes' && <LinkedDocumentTab uid={uid} wsId={wsId} jobId={jobId} sub="quotes" label="Quote" addHref={`/quotes/new?wsId=${wsId}&jobId=${jobId}`} aiHref={`/ai-rough-quote?wsId=${wsId}&jobId=${jobId}`} />}

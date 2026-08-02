@@ -44,3 +44,4 @@ next-env.d.ts
 *.tsbuildinfo
 pnpm-debug.log*
 .vscode/settings.json
+*.zip

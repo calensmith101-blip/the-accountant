@@ -8,6 +8,7 @@ import { db, userCollectionPath } from '@/lib/firebase/client'
 import { useFirebaseUser, useUserCollection } from '@/lib/firebase/hooks'
 import { formatCurrency } from '@/lib/finance'
 import { cn } from '@/lib/utils'
+import { useWorkspace } from '@/lib/WorkspaceContext'
 
 type QuoteStatus = 'DRAFT'|'SENT'|'ACCEPTED'|'DECLINED'
 const STATUS_CONFIG: Record<QuoteStatus, { label: string; cls: string; icon: any }> = {
@@ -24,18 +25,21 @@ function StatusBadge({ status }: { status: string }) {
 
 export default function QuotesPage() {
   const router = useRouter()
+  const { wsId, workspace } = useWorkspace()
   const user = useFirebaseUser()
   const { data: quotes, loading, error } = useUserCollection<any>('quotes', 'quoteDate')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<QuoteStatus | 'all'>('all')
+  const [showAll, setShowAll] = useState(false)
 
   const filtered = useMemo(() => {
     let rows = quotes
     if (statusFilter !== 'all') rows = rows.filter(q => q.status === statusFilter)
+    if (!showAll) rows = rows.filter(q => (q.workspaceId || 'my-business') === wsId)
     const needle = search.trim().toLowerCase()
     if (needle) rows = rows.filter(q => JSON.stringify(q).toLowerCase().includes(needle))
     return rows
-  }, [quotes, statusFilter, search])
+  }, [quotes, statusFilter, showAll, wsId, search])
 
   const totalValue = filtered.reduce((a, q) => a + Number(q.total || 0), 0)
   const acceptedValue = filtered.filter(q => q.status === 'ACCEPTED').reduce((a, q) => a + Number(q.total || 0), 0)
@@ -58,7 +62,7 @@ export default function QuotesPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-3xl font-black tracking-tight">Quotes</h1>
-          <p className="mt-1 text-sm text-zinc-400">Standalone quotes. Job-linked quotes also live inside each job.</p>
+          <p className="mt-1 text-sm text-zinc-400">Quotes for {workspace.label}. Job-linked quotes also remain filed inside the matching job.</p>
         </div>
         <Link href="/quotes/new" className="wj-btn-primary sm:self-center"><Plus className="h-4 w-4" /> New Quote</Link>
       </div>
@@ -81,6 +85,7 @@ export default function QuotesPage() {
             <button key={f} onClick={() => setStatusFilter(f as any)} className={cn('rounded-xl border px-3 py-2 text-xs font-bold transition', statusFilter === f ? 'border-amber-400/40 bg-amber-400/15 text-amber-200' : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white')}>{f === 'all' ? 'All' : f}</button>
           ))}
         </div>
+        <button onClick={() => setShowAll(v => !v)} className={cn('rounded-xl border px-3 py-2 text-xs font-bold transition', showAll ? 'border-violet-400/40 bg-violet-400/15 text-violet-200' : 'border-white/10 bg-white/5 text-zinc-400')}>{showAll ? 'Showing combined' : workspace.label}</button>
       </div>
 
       {error && <div className="rounded-2xl border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-200">{error}</div>}
@@ -97,6 +102,7 @@ export default function QuotesPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   {q.quoteNumber && <span className="font-mono text-xs font-bold text-amber-300">{q.quoteNumber}</span>}
                   <StatusBadge status={q.status} />
+                  {q.workspaceId === 'petlet' && <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-300">PetLet</span>}
                   {q.linkedJobNumber && <span className="text-[10px] text-zinc-500">Job: {q.linkedJobNumber}</span>}
                 </div>
                 <h3 className="mt-1.5 font-bold">{q.clientName || q.customerName || 'No client'}</h3>

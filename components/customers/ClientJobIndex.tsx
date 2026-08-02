@@ -7,6 +7,7 @@ import { useUserCollection, useWorkspaceCollection } from '@/lib/firebase/hooks'
 import { clientKey, matchesClient, type ClientSummary } from '@/lib/clientRecords'
 import { formatCurrency } from '@/lib/finance'
 import { cn, jobStatusLabel, statusColor } from '@/lib/utils'
+import { useWorkspace } from '@/lib/WorkspaceContext'
 import type { Job } from '@/types/app'
 
 function docBelongsToJob(row: any, job: any) {
@@ -30,10 +31,11 @@ function clientFromJob(job: any): ClientSummary {
 }
 
 export default function ClientJobIndex() {
+  const { wsId, workspace } = useWorkspace()
   const customers = useUserCollection<any>('customers')
   const quotes = useUserCollection<any>('quotes', 'quoteDate')
   const invoices = useUserCollection<any>('invoices', 'invoiceDate')
-  const jobs = useWorkspaceCollection<Job>('my-business', 'jobs', 'createdAt')
+  const jobs = useWorkspaceCollection<Job>(wsId, 'jobs', 'createdAt')
   const [search, setSearch] = useState('')
 
   const clients = useMemo(() => {
@@ -63,8 +65,8 @@ export default function ClientJobIndex() {
         const clientJobs = jobs.data
           .filter(job => matchesClient(job, client))
           .sort((a, b) => String(b.jobNumber || '').localeCompare(String(a.jobNumber || '')))
-        const clientQuotes = quotes.data.filter(q => matchesClient(q, client))
-        const clientInvoices = invoices.data.filter(i => matchesClient(i, client))
+        const clientQuotes = quotes.data.filter(q => (q.workspaceId || 'my-business') === wsId && matchesClient(q, client))
+        const clientInvoices = invoices.data.filter(i => (i.workspaceId || 'my-business') === wsId && matchesClient(i, client))
         return { client, jobs: clientJobs, quotes: clientQuotes, invoices: clientInvoices }
       })
       .filter(row => {
@@ -78,6 +80,7 @@ export default function ClientJobIndex() {
   const error = customers.error || jobs.error || quotes.error || invoices.error
   const totalJobs = clients.reduce((sum, row) => sum + row.jobs.length, 0)
   const outstanding = invoices.data
+    .filter(i => (i.workspaceId || 'my-business') === wsId)
     .reduce((sum, i) => sum + Number(i.balanceOwing || 0), 0)
 
   return (
@@ -85,7 +88,7 @@ export default function ClientJobIndex() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="wj-badge mb-3">client files</p>
-          <h1 className="text-3xl font-black tracking-tight">Clients & Jobs</h1>
+          <h1 className="text-3xl font-black tracking-tight">{workspace.label} — Clients & Jobs</h1>
           <p className="mt-1 max-w-2xl text-sm text-zinc-400">
             Open a client first, then choose the job number. Quotes and invoices stay filed under that job.
           </p>

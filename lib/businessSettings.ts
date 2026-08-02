@@ -20,6 +20,10 @@ export const defaultBusinessSettings = {
   bsb: '',
   accountNumber: '',
   hourlyRate: 70,
+  petletHourlyRate: 60,
+  petletBillToName: 'Demo Client Accounts',
+  petletBillToEmail: 'accounts@example.com',
+  petletInvoicePrefix: 'PL',
   taxSetAsidePercent: 25,
   gstRegistered: false,
   atoKmRate: 0.88,
@@ -28,7 +32,6 @@ export const defaultBusinessSettings = {
   quoteDefaultTerms: DEFAULT_QUOTE_TERMS,
   quoteDefaultDisclaimer: DEFAULT_QUOTE_DISCLAIMER,
   quoteDefaultAdditionalNotes: DEFAULT_QUOTE_ADDITIONAL_NOTES,
-  // Legacy names kept so older saved records/settings still load safely.
   defaultPaymentTerms: DEFAULT_INVOICE_PAYMENT_DETAILS,
   defaultDisclaimer: DEFAULT_QUOTE_DISCLAIMER,
   defaultAdditionalNotes: DEFAULT_QUOTE_ADDITIONAL_NOTES,

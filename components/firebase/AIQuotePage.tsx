@@ -145,7 +145,7 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
         const rows = JSON.parse(window.localStorage.getItem('the_accountant_ai_rough_quotes_v1') || '[]')
         window.localStorage.setItem('the_accountant_ai_rough_quotes_v1', JSON.stringify([{ ...payload, localId: `ai-${Date.now()}` }, ...rows]))
       }
-      setSaved(user ? 'Saved locally. Syncing to your account…' : 'Saved locally. Sign in to sync to your account.')
+      setSaved(user ? 'Saved locally. Syncing to your account…' : 'Saved locally. Sign in to sync to Firebase.')
       if (user) {
         ;(async () => {
           try {
@@ -157,10 +157,10 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
             if (client.clientId) {
               await setDoc(doc(db, 'users', user.uid, 'customers', client.clientId, 'aiRoughQuotes', result.id), { ...payload, aiRoughQuoteId: result.id, updatedAt: serverTimestamp() }, { merge: true })
             }
-            setSaved(result.timedOut ? 'Saved locally. Cloud sync timed out but your draft is safe here.' : 'Saved locally and to your account.')
+            setSaved(result.timedOut ? 'Saved locally. cloud sync timed out but your draft is safe here.' : 'Saved locally and to Firebase.')
           } catch (cloudErr) {
             console.error('Quote estimator cloud sync failed, local copy kept', cloudErr)
-            setSaved('Saved locally. Cloud sync failed, but your draft is safe here.')
+            setSaved('Saved locally. cloud sync failed, but your draft is safe here.')
           }
         })()
       }
