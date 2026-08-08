@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic'
+
 import AIQuotePage from '@/components/firebase/AIQuotePage'
 import { isValidWorkspace } from '@/lib/workspaces'
 

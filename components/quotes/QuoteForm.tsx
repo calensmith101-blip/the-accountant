@@ -8,7 +8,7 @@ import {
 } from 'firebase/firestore'
 import {
   ArrowLeft, Plus, Save, Trash2, CheckCircle2,
-  FileDown, Mail, LayoutList, List,
+  FileDown, Mail, LayoutList, List, Search, ReceiptText,
 } from 'lucide-react'
 import { db, userCollectionPath } from '@/lib/firebase/client'
 import { useFirebaseUser } from '@/lib/firebase/hooks'
@@ -92,7 +92,7 @@ export default function QuoteForm({
   const router = useRouter()
   const user = useFirebaseUser()
   const today = new Date().toISOString().slice(0, 10)
-  const privateBusinessFallbacks = { abn: '00 000 000 000', phone: '0400 000 000', email: 'hello@example.com', address: '', licenceNumber: '' }
+  const privateBusinessFallbacks = { abn: '', phone: '', email: '', address: '', licenceNumber: '' }
 
   const [quoteNumber, setQuoteNumber] = useState('')
   const [numberPreview, setNumberPreview] = useState('')
@@ -102,11 +102,13 @@ export default function QuoteForm({
   const [linkedJobId, setLinkedJobId] = useState('')
   const [selectedQuoteJobIds, setSelectedQuoteJobIds] = useState<string[]>([])
   const [jobPickerId, setJobPickerId] = useState('')
-  const [jobSearch, setJobSearch] = useState('')
   const [linkedJobLookup, setLinkedJobLookup] = useState<'idle' | 'searching' | 'found' | 'notfound'>('idle')
   const [jobs, setJobs] = useState<JobSummary[]>([])
   const [clients, setClients] = useState<ClientSummary[]>([])
   const [clientId, setClientId] = useState('')
+  const [clientSearch, setClientSearch] = useState('')
+  const [jobSearch, setJobSearch] = useState('')
+  const [finderStatus, setFinderStatus] = useState('')
 
   // Client details
   const [clientName, setClientName] = useState('')
@@ -117,7 +119,7 @@ export default function QuoteForm({
   // Quote content
   const [scopeOfWorks, setScopeOfWorks] = useState('')
   const [lines, setLines] = useState<LineItem[]>([newLine()])
-  const [gstEnabled, setGstEnabled] = useState(wsId !== 'petlet')
+  const [gstEnabled, setGstEnabled] = useState(true)
   const [terms, setTerms] = useState(DEFAULT_QUOTE_TERMS)
   const [disclaimer, setDisclaimer] = useState(DEFAULT_QUOTE_DISCLAIMER)
   const [additionalNotes, setAdditionalNotes] = useState(DEFAULT_QUOTE_ADDITIONAL_NOTES)
@@ -159,7 +161,7 @@ export default function QuoteForm({
       setBusinessPhone(settings.phone || (hasBusinessName ? privateBusinessFallbacks.phone : ''))
       setBusinessEmail(settings.email || (hasBusinessName ? privateBusinessFallbacks.email : ''))
       setBusinessAddress(settings.address || (hasBusinessName ? privateBusinessFallbacks.address : ''))
-      if (!id && wsId !== 'petlet') {
+      if (!id) {
         setTerms(String(settings.quoteDefaultTerms || DEFAULT_QUOTE_TERMS).replace(/\n?Min 2 hour callout fee\.?/gi, ''))
         setDisclaimer(settings.quoteDefaultDisclaimer || DEFAULT_QUOTE_DISCLAIMER)
         setAdditionalNotes(settings.quoteDefaultAdditionalNotes || DEFAULT_QUOTE_ADDITIONAL_NOTES)
@@ -189,7 +191,7 @@ export default function QuoteForm({
           setSiteAddress(d.siteAddress || '')
           setScopeOfWorks(d.scopeOfWorks || '')
           setLines(d.lines?.length ? d.lines : [newLine()])
-          setGstEnabled(d.gstEnabled ?? wsId !== 'petlet')
+          setGstEnabled(d.gstEnabled ?? true)
           setTerms(String(d.terms || DEFAULT_QUOTE_TERMS).replace(/\n?Min 2 hour callout fee\.?/gi, ''))
           setDisclaimer(d.disclaimer || DEFAULT_QUOTE_DISCLAIMER)
           setAdditionalNotes(d.additionalNotes || DEFAULT_QUOTE_ADDITIONAL_NOTES)
@@ -240,15 +242,6 @@ export default function QuoteForm({
   const clientJobs = selectedClient
     ? jobs.filter(job => matchesClient(job, selectedClient))
     : jobs.filter(job => !clientName || String(job.customerName || '').toLowerCase() === clientName.toLowerCase())
-  const filteredClientJobs = clientJobs.filter(job => {
-    const needle = jobSearch.trim().toLowerCase()
-    if (!needle) return true
-    return [job.jobNumber, job.jobTitle, job.title, job.customerName, job.siteAddress, job.address]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-      .includes(needle)
-  })
   const selectedQuoteJobs = selectedQuoteJobIds
     .map(jobId => jobs.find(job => job.id === jobId))
     .filter(Boolean) as JobSummary[]
@@ -276,7 +269,7 @@ export default function QuoteForm({
       return next
     })
     setJobPickerId('')
-    setJobSearch('')
+    setJobSearch(job.jobNumber || '')
     if (!clientId) setClientId((job as any).clientId || (job as any).customerId || '')
     if (!clientName) setClientName(job.customerName || '')
     if (!clientPhone) setClientPhone(job.customerPhone || '')
@@ -309,11 +302,39 @@ export default function QuoteForm({
     return lines.filter(line => line.jobId === jobId).reduce((sum, line) => sum + Number(line.total || 0), 0)
   }
 
+  function norm(value: unknown) {
+    return String(value || '').trim().toLowerCase()
+  }
+
+  function findClient() {
+    const needle = norm(clientSearch)
+    if (!needle) { setFinderStatus('Type a client name, phone or email first.'); return }
+    const match = clients.find(c => [c.name, c.phone, c.email].some(v => norm(v) === needle))
+      || clients.find(c => [c.name, c.phone, c.email].some(v => norm(v).includes(needle)))
+    if (!match) { setFinderStatus(`No client found for “${clientSearch}”.`); return }
+    pickClient(match.id)
+    setClientSearch(match.name || clientSearch)
+    setFinderStatus(`Client loaded: ${match.name || 'selected client'}.`)
+  }
+
+  function findJob() {
+    const needle = norm(jobSearch)
+    if (!needle) { setFinderStatus('Type a job number or job name first.'); return }
+    const pool = clientJobs.length ? clientJobs : jobs
+    const match = pool.find(j => norm(j.jobNumber) === needle || norm(j.id) === needle)
+      || pool.find(j => [j.jobNumber, j.jobTitle, j.title, j.customerName].some(v => norm(v).includes(needle)))
+    if (!match) { setFinderStatus(`No job found for “${jobSearch}”.`); return }
+    addQuoteJob(match.id)
+    setJobSearch(match.jobNumber || jobSearch)
+    setFinderStatus(`Job added: ${match.jobNumber || match.id}.`)
+  }
+
   function pickClient(id: string) {
     setClientId(id)
     const client = clients.find(c => c.id === id)
     if (!client) return
     setClientName(client.name || '')
+    setClientSearch(client.name || '')
     setClientPhone(client.phone || '')
     setClientEmail(client.email || '')
     setSiteAddress(client.address || '')
@@ -440,7 +461,7 @@ export default function QuoteForm({
       ])
       await Promise.all(selectedJobIdsForSave.map(jobId => recalcWorkspaceJobTotals(user.uid, wsId, jobId)))
       const check = await getDoc(docRef)
-      if (!check.exists()) throw new Error('Quote did not save online. Please check your internet/Firebase connection.')
+      if (!check.exists()) throw new Error('Quote did not save online. Please check your internet connection.')
       setSaved(true)
       router.replace('/quotes')
       router.refresh()
@@ -487,12 +508,12 @@ export default function QuoteForm({
 
   async function emailPdf() {
     if (!clientEmail.trim()) { setError('Add the client email before sending.'); return }
-    if (!user) { setError('Sign in with an active subscription before sending email.'); return }
     setEmailing(true); setEmailStatus(''); setError('')
     try {
+      if (!user) throw new Error('Please log in first.')
+      const token = await user.getIdToken()
       const docArgs = getQuoteDocumentArgs()
       const subject = businessName ? `${businessName} Quote ${quoteNumber || numberPreview}` : `Quote ${quoteNumber || numberPreview}`
-      const token = await user.getIdToken()
       const res = await fetch('/api/email-document', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ to: clientEmail, subject, message: `Please find attached quote ${quoteNumber || numberPreview}.`, filename: `${subject.replace(/[^a-z0-9-_]+/gi, '_')}.pdf`, document: docArgs }),
@@ -507,7 +528,7 @@ export default function QuoteForm({
 Please find attached quote ${quoteNumber || numberPreview}.
 
 Regards,
-${businessName || 'Demo Property Services'}`)
+${businessName || 'Your Business'}`)
       window.location.href = `mailto:${encodeURIComponent(clientEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${body}`
       setEmailStatus('Email sending is not configured, so an email draft was opened instead. Use Print PDF to save/attach the PDF.')
     } finally { setEmailing(false) }
@@ -573,18 +594,28 @@ ${businessName || 'Demo Property Services'}`)
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Client">
               <select className="wj-field" value={clientId} onChange={e => pickClient(e.target.value)}>
-                <option value="">Select client or type below</option>
+                <option value="">Select client or find below</option>
                 {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
+              <div className="mt-2 flex gap-2">
+                <input list="quote-client-search" className="wj-field min-w-0 flex-1" placeholder="Find client name / phone / email" value={clientSearch} onChange={e => setClientSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); findClient() } }} />
+                <datalist id="quote-client-search">{clients.map(c => <option key={c.id} value={c.name}>{[c.phone, c.email].filter(Boolean).join(' · ')}</option>)}</datalist>
+                <button type="button" onClick={findClient} className="wj-btn-secondary shrink-0 px-3"><Search className="h-4 w-4" /> Find</button>
+              </div>
             </Field>
-            <Field label="Search / add job to this quote (optional)">
-              <input className="wj-field mb-2" placeholder="Search job number, client, site or title" value={jobSearch} onChange={e => setJobSearch(e.target.value)} />
+            <Field label="Add job to this quote (optional)">
               <select className={cn('wj-field', linkedJobLookup === 'found' && 'border-green-400/40')} value={jobPickerId} onChange={e => { setJobPickerId(e.target.value); pickJobById(e.target.value) }}>
                 <option value="">Select a job to add</option>
-                {filteredClientJobs.filter(j => !selectedQuoteJobIds.includes(j.id)).map(j => <option key={j.id} value={j.id}>{j.jobNumber || 'Job'} - {j.jobTitle || j.customerName || 'Untitled'}</option>)}
+                {clientJobs.filter(j => !selectedQuoteJobIds.includes(j.id)).map(j => <option key={j.id} value={j.id}>{j.jobNumber || 'Job'} - {j.jobTitle || j.customerName || 'Untitled'}</option>)}
               </select>
+              <div className="mt-2 flex gap-2">
+                <input list="quote-job-search" className="wj-field min-w-0 flex-1 font-mono" placeholder="Find job # or job name" value={jobSearch} onChange={e => setJobSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); findJob() } }} />
+                <datalist id="quote-job-search">{(clientJobs.length ? clientJobs : jobs).filter(j => !selectedQuoteJobIds.includes(j.id)).map(j => <option key={j.id} value={j.jobNumber || j.id}>{j.jobTitle || j.customerName || ''}</option>)}</datalist>
+                <button type="button" onClick={findJob} className="wj-btn-secondary shrink-0 px-3"><Search className="h-4 w-4" /> Find</button>
+              </div>
             </Field>
           </div>
+          {finderStatus && <p className="mt-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-zinc-300">{finderStatus}</p>}
           {selectedQuoteJobs.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {selectedQuoteJobs.map(job => (
@@ -752,7 +783,6 @@ ${businessName || 'Demo Property Services'}`)
           <p className="wj-gst-title">GST</p>
           <div className="flex items-center justify-between">
             <Toggle checked={gstEnabled} onChange={setGstEnabled} label={gstEnabled ? 'GST applies (10%)' : 'No GST'} />
-            {wsId === 'petlet' && <span className="text-xs text-orange-400">PetLet — No GST by default</span>}
           </div>
         </div>
 
@@ -799,6 +829,11 @@ ${businessName || 'Demo Property Services'}`)
         <button onClick={save} disabled={saving} className="wj-btn-primary flex-1">
           <Save className="h-4 w-4" />{saving ? 'Saving…' : saved ? 'Saved ✓' : 'Save Quote'}
         </button>
+        {id && (
+          <button type="button" onClick={() => router.push(`/invoices/new?quoteId=${id}&wsId=${wsId}`)} className="wj-btn-secondary flex-1 border-green-500/30 text-green-200 hover:bg-green-500/10">
+            <ReceiptText className="h-4 w-4" /> Create Invoice from Quote
+          </button>
+        )}
         {id && (
           <button onClick={deleteQuote} disabled={saving} className="wj-btn-secondary flex-1 border-red-500/40 text-red-200 hover:bg-red-500/10">
             <Trash2 className="h-4 w-4" /> Delete Quote

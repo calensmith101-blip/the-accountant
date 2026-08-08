@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { deleteDoc, doc, getDoc, serverTimestamp } from 'firebase/firestore'
 import { db, userCollectionPath } from '@/lib/firebase/client'
 import { getNextSimpleNumber, safeCreateUserDoc, safeUpdateUserDoc } from '@/lib/safeFirestore'
 import { useFirebaseUser } from '@/lib/firebase/hooks'
@@ -10,12 +10,10 @@ import type { CollectionConfig } from '@/types/app'
 import { findJobByNumber } from '@/lib/jobLookup'
 import { backupRecord, removeBackupRecord } from '@/lib/localBackup'
 import FieldInput from './FieldInput'
-import { useWorkspace } from '@/lib/WorkspaceContext'
 
 export default function CrudForm({ config, id }: { config: CollectionConfig, id?: string }) {
   const router = useRouter()
   const user = useFirebaseUser()
-  const { wsId, workspace } = useWorkspace()
   const [values, setValues] = useState<Record<string, any>>({})
   const [loading, setLoading] = useState(!!id)
   const [saving, setSaving] = useState(false)
@@ -26,8 +24,8 @@ export default function CrudForm({ config, id }: { config: CollectionConfig, id?
   const supportsJobLink = config.fields.some(f => ['linkedJobNumber', 'jobTitle'].includes(f.name))
 
   useEffect(() => {
-    setValues({ ...defaults, workspaceId: defaults.workspaceId || wsId })
-  }, [defaults, wsId])
+    setValues(defaults)
+  }, [defaults])
 
   useEffect(() => {
     async function load() {
@@ -65,7 +63,7 @@ export default function CrudForm({ config, id }: { config: CollectionConfig, id?
     if (!user) { setError('You need to be signed in before saving.'); return }
     setSaving(true); setError('')
     try {
-      const payload: Record<string, any> = { ...values, workspaceId: wsId, updatedAt: serverTimestamp() }
+      const payload: Record<string, any> = { ...values, updatedAt: serverTimestamp() }
       if (!payload.workspaceId && ['expenses','materials','travelLogs'].includes(config.collection)) payload.workspaceId = 'my-business'
       if (config.collection === 'materials' && payload.quantity && payload.unitCost && !payload.totalCost) payload.totalCost = Number(payload.quantity || 0) * Number(payload.unitCost || 0)
       if (!id) {
@@ -95,8 +93,8 @@ export default function CrudForm({ config, id }: { config: CollectionConfig, id?
 
   async function remove() {
     if (!user || !id) return
-    if (!confirm(`Archive this ${config.singular.toLowerCase()}? It will remain recoverable in Firebase.`)) return
-    await updateDoc(doc(db, userCollectionPath(user.uid, config.collection), id), { deletedAt: serverTimestamp(), deletedReason: 'Archived by user' })
+    if (!confirm(`Delete this ${config.singular.toLowerCase()}? This cannot be undone.`)) return
+    await deleteDoc(doc(db, userCollectionPath(user.uid, config.collection), id))
     removeBackupRecord(config.collection, id)
     window.location.href = config.path
   }
@@ -106,7 +104,7 @@ export default function CrudForm({ config, id }: { config: CollectionConfig, id?
   return <form onSubmit={onSubmit} className="max-w-3xl space-y-5">
     <div>
       <h1 className="text-2xl font-bold">{id ? `Edit ${config.singular}` : `New ${config.singular}`}</h1>
-      <p className="text-wj-muted mt-1">{config.description || `Manage ${config.singular.toLowerCase()} details.`}</p><p className="mt-1 text-xs font-semibold text-violet-300">Business: {workspace.label}</p>
+      <p className="text-wj-muted mt-1">{config.description || `Manage ${config.singular.toLowerCase()} details.`}</p>
     </div>
     {error && <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-red-300 text-sm">{error}</div>}
     {supportsJobLink && <div className="rounded-2xl border border-blue-500/20 bg-blue-500/10 p-4">
@@ -119,7 +117,7 @@ export default function CrudForm({ config, id }: { config: CollectionConfig, id?
       {jobLookup === 'notfound' && <p className="mt-2 text-xs text-red-300">No job found with that number.</p>}
     </div>}
     <div className="wj-card p-5 grid gap-4 md:grid-cols-2">
-      {config.fields.filter(field => field.name !== 'workspaceId').map(field => <label key={field.name} className={field.type === 'textarea' ? 'md:col-span-2' : ''}>
+      {config.fields.map(field => <label key={field.name} className={field.type === 'textarea' ? 'md:col-span-2' : ''}>
         <span className="wj-label">{field.label}</span>
         <FieldInput field={field} value={values[field.name]} onChange={v => setValues(prev => ({ ...prev, [field.name]: v }))} />
       </label>)}
@@ -127,7 +125,7 @@ export default function CrudForm({ config, id }: { config: CollectionConfig, id?
     <div className="flex gap-3">
       <button className="wj-btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
       <button type="button" onClick={() => router.back()} className="wj-btn-ghost">Cancel</button>
-      {id && <button type="button" onClick={remove} className="ml-auto rounded-md border border-red-500/40 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10">Archive</button>}
+      {id && <button type="button" onClick={remove} className="ml-auto rounded-md border border-red-500/40 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10">Delete</button>}
     </div>
   </form>
 }

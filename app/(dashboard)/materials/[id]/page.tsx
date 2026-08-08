@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic'
+
 import RecordForm from '@/components/records/RecordForm'
 import { MATERIAL_FIELDS } from '@/lib/recordConfigs'
 

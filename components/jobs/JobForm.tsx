@@ -98,7 +98,7 @@ export default function JobForm({ id }: { id?: string }) {
           { merge: true }
         )
         const check = await getDoc(mainRef)
-        if (!check.exists()) throw new Error('Job did not save online. Please check your internet/Firebase connection and try again.')
+        if (!check.exists()) throw new Error('Job did not save online. Please check your internet connection and try again.')
         setSaved(true)
         setTimeout(() => { window.location.href = `/jobs/${id}` }, 250)
       } else {
@@ -114,13 +114,13 @@ export default function JobForm({ id }: { id?: string }) {
         backupRecord('jobs', newRef.id, createPayload)
         await setDoc(doc(db, 'users', user.uid, 'workspaces', 'my-business', 'jobs', newRef.id), createPayload, { merge: true })
         const check = await getDoc(newRef)
-        if (!check.exists()) throw new Error('Job did not save online. Please check your internet/Firebase connection and try again.')
+        if (!check.exists()) throw new Error('Job did not save online. Please check your internet connection and try again.')
         setSaved(true)
         setTimeout(() => { window.location.href = `/jobs/${newRef.id}` }, 250)
       }
     } catch (err: any) {
       console.error('Job save failed', err)
-      setError(err.message || 'Could not save job. Check Firebase config and Firestore security rules.')
+      setError(err.message || 'Could not save job. Check cloud config and database security rules.')
     } finally {
       setSaving(false)
     }
@@ -157,7 +157,7 @@ export default function JobForm({ id }: { id?: string }) {
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
           <strong>Error:</strong> {error}
           <p className="mt-1 text-xs text-red-400/70">
-            If this repeats, check Firebase Console → Firestore → Rules and ensure your .env.local has all NEXT_PUBLIC_FIREBASE_* values set.
+            If this repeats, check your cloud database rules and Vercel environment variables.
           </p>
         </div>
       )}

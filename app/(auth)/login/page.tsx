@@ -20,7 +20,7 @@ export default function LoginPage() {
       <form onSubmit={submit} className="wj-panel w-full max-w-md p-6 sm:p-8 space-y-5">
         <div className="flex items-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-red-600 to-amber-500"><Wrench className="h-6 w-6" /></div>
-          <div><h1 className="text-2xl font-black">Welcome back</h1><p className="text-sm text-zinc-500">Log in to TradieDay The Accountant.</p></div>
+          <div><h1 className="text-2xl font-black">Welcome back</h1><p className="text-sm text-zinc-500">Log in to The Accountant.</p></div>
         </div>
         {error && <p className="rounded-2xl border border-red-500/25 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
         <label><span className="wj-label">Email</span><input className="wj-input" type="email" value={email} onChange={e=>setEmail(e.target.value)} /></label>

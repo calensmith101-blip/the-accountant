@@ -15,15 +15,12 @@ service cloud.firestore {
 
     function subscriptionAllowsAccess(userId) {
       return exists(/databases/$(database)/documents/users/$(userId)/billing/subscription)
-        && (
-          billing(userId).data.appAccess == true
-          || billing(userId).data.status in ['active', 'trialing']
-          || (
-            billing(userId).data.status in ['past_due', 'incomplete']
-            && billing(userId).data.graceUntil is timestamp
-            && request.time < billing(userId).data.graceUntil
-          )
-        );
+        && (billing(userId).data.appAccess == true
+        || (
+          billing(userId).data.status in ['past_due', 'incomplete']
+          && billing(userId).data.graceUntil is timestamp
+          && request.time < billing(userId).data.graceUntil
+        ));
     }
 
     match /users/{userId} {
@@ -36,7 +33,7 @@ service cloud.firestore {
       }
 
       match /settings/{docId} {
-        allow read, write: if isOwner(userId) && subscriptionAllowsAccess(userId);
+        allow read, write: if isOwner(userId);
       }
 
       match /rateLimits/{docId} {

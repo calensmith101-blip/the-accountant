@@ -1,8 +1,11 @@
+export const dynamic = 'force-dynamic'
+
 import Link from 'next/link'
 import {
   Briefcase,
   CalendarClock,
   Car,
+  CreditCard,
   DollarSign,
   FileText,
   Home,
@@ -22,7 +25,7 @@ const groups = [
     title: 'Main work',
     items: [
       { href: '/dashboard', label: 'Dashboard', desc: 'Business snapshot and quick actions', icon: Home },
-      { href: '/jobs', label: 'Jobs', desc: 'Main property maintenance jobs', icon: Briefcase },
+      { href: '/jobs', label: 'Jobs', desc: 'Property maintenance jobs and work tracking', icon: Briefcase },
       { href: '/customers', label: 'Customers', desc: 'Client names, contacts and addresses', icon: Users },
       { href: '/leads', label: 'Leads', desc: 'New work opportunities before they become jobs', icon: UserPlus },
       { href: '/calendar', label: 'Calendar', desc: 'Daily, weekly and monthly job schedule', icon: CalendarClock },
@@ -50,14 +53,12 @@ const groups = [
     ],
   },
   {
-    title: 'PetLet and setup',
+    title: 'Tools and setup',
     items: [
-      { href: '/petlet', label: 'PetLet Folder', desc: 'PetLet invoices and contractor work', icon: Home },
-      { href: '/petlet/invoice/new', label: 'New PetLet Invoice', desc: 'Create a PetLet invoice', icon: Receipt },
-      { href: '/petlet/jobs', label: 'PetLet Jobs', desc: 'PetLet job records and site work', icon: Briefcase },
-      { href: '/my-business', label: 'Demo Property Services', desc: 'Separate business stream', icon: Briefcase },
+      { href: '/my-business', label: 'Business workspace', desc: 'Open the main business workspace', icon: Briefcase },
       { href: '/ai-rough-quote', label: 'Quote Estimator', desc: 'Draft wording and estimate pricing help', icon: Sparkles },
       { href: '/settings', label: 'Settings', desc: 'Business, bank, tax and invoice defaults', icon: Settings },
+      { href: '/billing', label: 'Billing', desc: 'Manage subscription and payment access', icon: CreditCard },
     ],
   },
 ]

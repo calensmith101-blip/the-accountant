@@ -2,12 +2,11 @@
 
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { deleteDoc, doc } from 'firebase/firestore'
 import { Plus, Search, Trash2, Filter } from 'lucide-react'
 import { db, userCollectionPath } from '@/lib/firebase/client'
 import { useUserCollection } from '@/lib/firebase/hooks'
 import { useWorkspace } from '@/lib/WorkspaceContext'
-import { cn } from '@/lib/utils'
 import type { FieldConfig } from '@/types/app'
 
 interface RecordListProps {
@@ -36,20 +35,18 @@ export default function RecordList({
   const { user, data: all, loading, error } = useUserCollection<any>(col, sortField)
   const { wsId } = useWorkspace()
   const [search, setSearch] = useState('')
-  const [wsScope, setWsScope] = useState<'current' | 'all'>('current')
 
   const rows = useMemo(() => {
-    let data = all.filter(r => !r.deletedAt)
-    if (wsFilter && wsScope === 'current') data = data.filter(r => (r.workspaceId || 'my-business') === wsId)
+    let data = wsFilter ? all.filter(r => !r.workspaceId || r.workspaceId === wsId) : all
 
     const needle = search.trim().toLowerCase()
     if (needle) data = data.filter(r => JSON.stringify(r).toLowerCase().includes(needle))
     return data
-  }, [all, wsId, wsScope, search, wsFilter])
+  }, [all, wsId, search, wsFilter])
 
   async function remove(id: string) {
-    if (!user || !confirm(`Archive this ${singular.toLowerCase()}? It will remain recoverable in Firebase.`)) return
-    await updateDoc(doc(db, userCollectionPath(user.uid, col), id), { deletedAt: serverTimestamp(), deletedReason: 'Archived by user' })
+    if (!user || !confirm(`Delete this ${singular.toLowerCase()}?`)) return
+    await deleteDoc(doc(db, userCollectionPath(user.uid, col), id))
   }
 
   function display(field: string, value: any) {
@@ -82,15 +79,6 @@ export default function RecordList({
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
-        </div>
-        <div className="flex gap-1.5">
-          {(['current', 'all'] as const).map(scope => (
-            <button key={scope} onClick={() => setWsScope(scope)}
-              className={cn('rounded-xl border px-3 py-2 text-xs font-bold capitalize transition',
-                wsScope === scope ? 'border-amber-400/40 bg-amber-400/15 text-amber-200' : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white')}>
-              {scope === 'all' ? 'All businesses' : 'Current business'}
-            </button>
-          ))}
         </div>
       </div>
 

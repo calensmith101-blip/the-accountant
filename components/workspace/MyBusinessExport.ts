@@ -21,7 +21,7 @@ export function exportMyBusinessJobPack(job: any, quotes: any[], invoices: any[]
   .summary-cell .val{font-size:16px;font-weight:800;margin-top:2px}
 </style></head><body>
 <h1>${job.jobTitle}</h1>
-<p class="meta">Generated ${date} · TradieDay — My Business</p>
+<p class="meta">Generated ${date} · The Accountant</p>
 ${section('Client Info', [
   job.customerName && `Customer: ${job.customerName}`,
   job.customerPhone && `Phone: ${job.customerPhone}`,

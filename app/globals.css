@@ -254,19 +254,3 @@ textarea.wj-field, textarea.wj-input { min-height: 5.5rem; resize: vertical; }
   .wj-light-screen .wj-field, .wj-light-screen .wj-input { background: #fff; color: #0f172a; border-color: #dbe4ee; box-shadow: none; }
   .wj-light-screen .wj-field::placeholder, .wj-light-screen .wj-input::placeholder { color: #64748b; }
 }
-
-@media print {
-  html, body {
-    background: #fff !important;
-    color: #000 !important;
-  }
-  .wj-page {
-    max-width: none !important;
-    padding: 0 !important;
-  }
-  .wj-card, .wj-card-soft, .wj-panel, .wj-section {
-    box-shadow: none !important;
-    backdrop-filter: none !important;
-  }
-  a { color: #000 !important; text-decoration: none !important; }
-}

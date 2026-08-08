@@ -936,7 +936,7 @@ async function exportJobPack(job: any, uid: string) {
 </head>
 <body>
 <h1>${job.jobTitle}</h1>
-<p class="meta">Generated ${date} · TradieDay The Accountant</p>
+<p class="meta">Generated ${date} · The Accountant</p>
 
 <section>
   <h2>Client &amp; Job Info</h2>

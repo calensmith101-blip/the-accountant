@@ -1,14 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { deleteDoc, doc } from 'firebase/firestore'
 import { Edit, Plus, Search, Trash2 } from 'lucide-react'
 import { db, userCollectionPath } from '@/lib/firebase/client'
 import { useUserCollection } from '@/lib/firebase/hooks'
 import type { CollectionConfig } from '@/types/app'
 import { formatCurrency } from '@/lib/finance'
 import { useMemo, useState } from 'react'
-import { useWorkspace } from '@/lib/WorkspaceContext'
 
 function pretty(value: any) {
   if (value === undefined || value === null || value === '') return '—'
@@ -28,19 +27,17 @@ function statusTone(value: any) {
 export default function CrudList({ config }: { config: CollectionConfig }) {
   const { user, data, loading, error } = useUserCollection<any>(config.collection)
   const [search, setSearch] = useState('')
-  const { wsId, workspace } = useWorkspace()
 
   const rows = useMemo(() => {
-    const scoped = data.filter(row => !row.deletedAt && (row.workspaceId || 'my-business') === wsId)
     const needle = search.trim().toLowerCase()
-    if (!needle) return scoped
-    return scoped.filter(row => JSON.stringify(row).toLowerCase().includes(needle))
-  }, [data, search, wsId])
+    if (!needle) return data
+    return data.filter(row => JSON.stringify(row).toLowerCase().includes(needle))
+  }, [data, search])
 
   async function remove(id: string) {
     if (!user) return
-    if (!confirm(`Archive this ${config.singular.toLowerCase()}? It will be hidden but kept in Firebase for recovery.`)) return
-    await updateDoc(doc(db, userCollectionPath(user.uid, config.collection), id), { deletedAt: serverTimestamp(), deletedReason: 'Archived by user' })
+    if (!confirm(`Delete this ${config.singular.toLowerCase()}? This cannot be undone.`)) return
+    await deleteDoc(doc(db, userCollectionPath(user.uid, config.collection), id))
   }
 
   return (
@@ -48,8 +45,8 @@ export default function CrudList({ config }: { config: CollectionConfig }) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="wj-badge mb-3">{config.collection}</p>
-          <h1 className="text-3xl font-black tracking-tight">{workspace.label} — {config.label}</h1>
-          <p className="mt-1 max-w-2xl text-sm text-zinc-400">{config.description || `Create, edit and manage ${config.label.toLowerCase()}.`} Records shown here belong only to {workspace.label}.</p>
+          <h1 className="text-3xl font-black tracking-tight">{config.label}</h1>
+          <p className="mt-1 max-w-2xl text-sm text-zinc-400">{config.description || `Create, edit and manage ${config.label.toLowerCase()}.`}</p>
         </div>
         <Link href={`${config.path}/new`} className="wj-btn-primary sm:self-center">
           <Plus className="h-4 w-4" /> New {config.singular}

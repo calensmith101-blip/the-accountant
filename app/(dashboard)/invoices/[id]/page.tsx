@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic'
+
 import InvoiceForm from '@/components/invoices/InvoiceForm'
 import { isValidWorkspace } from '@/lib/workspaces'
 

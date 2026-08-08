@@ -1,12 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { useRawFirebaseUser } from '@/lib/firebase/hooks'
+import { useFirebaseUser } from '@/lib/firebase/hooks'
 import { useSubscription } from '@/lib/billing/useSubscription'
 import BillingPanel from '@/components/billing/BillingPanel'
 
 export default function BillingPage() {
-  const user = useRawFirebaseUser()
+  const user = useFirebaseUser()
   const { status, billing } = useSubscription(user)
 
   if (user === undefined || status === 'loading') return <div className="text-wj-muted">Loading billing...</div>

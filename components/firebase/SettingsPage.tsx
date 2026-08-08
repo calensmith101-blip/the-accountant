@@ -50,10 +50,10 @@ export default function SettingsPage() {
         ;(async () => {
           try {
             const result = await timeout(setDoc(doc(db, userCollectionPath(user.uid, 'settings'), 'business'), { ...normalized, updatedAt: serverTimestamp() }, { merge: true }), 2500)
-            setSaved(result === 'timeout' ? 'Settings saved locally. cloud sync timed out, but local settings are ready.' : 'Settings saved locally and to Firebase.')
+            setSaved(result === 'timeout' ? 'Settings saved locally. Cloud sync timed out, but local settings are ready.' : 'Settings saved locally and to your account.')
           } catch (cloudErr: any) {
-            console.error('Settings Firebase save failed, local copy kept', cloudErr)
-            setSaved('Settings saved locally. cloud sync failed, but local settings are ready.')
+            console.error('Settings cloud save failed, local copy kept', cloudErr)
+            setSaved('Settings saved locally. Cloud sync failed, but local settings are ready.')
           }
         })()
       }
@@ -107,16 +107,6 @@ export default function SettingsPage() {
         {field('accountName','Account name')}
         {field('bsb','BSB','text','062-000')}
         {field('accountNumber','Account number','text','1234 5678')}
-      </div>
-    </section>
-
-    <section className="wj-card p-5">
-      <h2 className="mb-4 text-sm font-black uppercase tracking-widest text-blue-400">PetLet Settings</h2>
-      <div className="grid gap-4 md:grid-cols-2">
-        {field('petletBillToName','Bill to name')}
-        {field('petletBillToEmail','Bill to email','email')}
-        {field('petletInvoicePrefix','Invoice prefix')}
-        {field('petletHourlyRate','PetLet hourly rate','number')}
       </div>
     </section>
 

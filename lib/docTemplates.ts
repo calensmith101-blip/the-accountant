@@ -59,10 +59,10 @@ type BuildDocArgs = {
 }
 
 const PRIVATE_CONTACT_FALLBACKS = {
-  name: 'Demo Property Services',
-  abn: '00 000 000 000',
-  phone: '0400 000 000',
-  email: 'hello@example.com',
+  name: 'Your Business',
+  abn: '',
+  phone: '',
+  email: '',
   address: '',
   licence: '',
 }

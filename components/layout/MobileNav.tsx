@@ -3,14 +3,14 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
-import { LayoutDashboard, Briefcase, Receipt, DollarSign, Building2, Menu } from 'lucide-react'
+import { LayoutDashboard, Briefcase, Receipt, DollarSign, Menu, FileText } from 'lucide-react'
 
 const mainItems = [
   { href: '/dashboard', icon: LayoutDashboard, label: 'Home' },
   { href: '/jobs', icon: Briefcase, label: 'Jobs' },
   { href: '/invoices', icon: Receipt, label: 'Invoices' },
   { href: '/finance', icon: DollarSign, label: 'Money' },
-  { href: '/my-business', icon: Building2, label: 'Switch' },
+  { href: '/quotes', icon: FileText, label: 'Quotes' },
   { href: '/more', icon: Menu, label: 'More' },
 ]
 

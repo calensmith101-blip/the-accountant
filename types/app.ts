@@ -1,4 +1,4 @@
-export type FieldType = 'text' | 'email' | 'tel' | 'number' | 'date' | 'datetime-local' | 'time' | 'textarea' | 'select' | 'checkbox' | 'file'
+export type FieldType = 'text' | 'email' | 'tel' | 'number' | 'date' | 'datetime-local' | 'time' | 'textarea' | 'select' | 'checkbox'
 
 export type FieldConfig = {
   name: string
@@ -8,8 +8,6 @@ export type FieldConfig = {
   placeholder?: string
   options?: string[]
   defaultValue?: string | number | boolean
-  accept?: string
-  helperText?: string
   group?: string
 }
 

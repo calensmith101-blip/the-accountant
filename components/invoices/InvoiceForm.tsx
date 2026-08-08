@@ -3,15 +3,14 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  collection, doc, deleteDoc, getDoc, serverTimestamp, setDoc,
+  collection, doc, deleteDoc, getDoc, getDocs, serverTimestamp, setDoc,
 } from 'firebase/firestore'
-import { ArrowLeft, Save, Plus, Trash2, CheckCircle2, FileDown, Mail, LayoutList, List } from 'lucide-react'
+import { ArrowLeft, Save, Plus, Trash2, CheckCircle2, FileDown, Mail, LayoutList, List, Search } from 'lucide-react'
 import { db, userCollectionPath } from '@/lib/firebase/client'
 import { useFirebaseUser } from '@/lib/firebase/hooks'
 import { wsCollectionPath } from '@/lib/workspaces'
 import { nextNumber, peekNextNumber } from '@/lib/counters'
 import { listJobs, type JobSummary } from '@/lib/jobLookup'
-import { listMaterialsForInvoice, materialCustomerAmount, type MaterialSummary } from '@/lib/materialHelpers'
 import { formatCurrency } from '@/lib/finance'
 import { buildProfessionalDocumentHtml } from '@/lib/docTemplates'
 import { cn } from '@/lib/utils'
@@ -24,7 +23,28 @@ import {
 import { ensureClientRecord, listClients, matchesClient, type ClientSummary } from '@/lib/clientRecords'
 import { recalcWorkspaceJobTotals } from '@/lib/jobTotals'
 
-interface LineItem { id: string; description: string; qty: number; unitPrice: number; lineType: 'labour'|'material'|'travel'|'other'; total: number; materialId?: string }
+interface LineItem { id: string; description: string; qty: number; unitPrice: number; lineType: 'labour'|'material'|'travel'|'other'; total: number }
+interface QuoteSummary {
+  id: string
+  quoteNumber?: string
+  workspaceId?: string
+  status?: string
+  linkedJobId?: string
+  linkedJobNumber?: string
+  linkedJobIds?: string[]
+  clientId?: string
+  customerId?: string
+  clientName?: string
+  customerName?: string
+  clientPhone?: string
+  customerPhone?: string
+  clientEmail?: string
+  customerEmail?: string
+  siteAddress?: string
+  lines?: any[]
+  gstEnabled?: boolean
+  total?: number
+}
 
 function makeLineId() {
   const c = typeof globalThis !== 'undefined' ? (globalThis as any).crypto : undefined
@@ -45,11 +65,11 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   </label>
 }
 
-export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }: { wsId: string; id?: string; prefillJobId?: string; prefillClientId?: string }) {
+export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId, prefillQuoteId }: { wsId: string; id?: string; prefillJobId?: string; prefillClientId?: string; prefillQuoteId?: string }) {
   const router = useRouter()
   const user = useFirebaseUser()
   const today = new Date().toISOString().slice(0, 10)
-  const privateBusinessFallbacks = { abn: '00 000 000 000', phone: '0400 000 000', email: 'hello@example.com', address: '', licenceNumber: '' }
+  const privateBusinessFallbacks = { abn: '', phone: '', email: '', address: '', licenceNumber: '' }
   const [invoiceNumber, setInvoiceNumber] = useState('')
   const [numberPreview, setNumberPreview] = useState('')
   const [numLoading, setNumLoading] = useState(!id)
@@ -59,6 +79,12 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
   const [linkedJobNumber, setLinkedJobNumber] = useState('')
   const [linkedJobId, setLinkedJobId] = useState('')
   const [linkedQuoteNumber, setLinkedQuoteNumber] = useState('')
+  const [linkedQuoteId, setLinkedQuoteId] = useState('')
+  const [quotes, setQuotes] = useState<QuoteSummary[]>([])
+  const [clientSearch, setClientSearch] = useState('')
+  const [jobSearch, setJobSearch] = useState('')
+  const [quoteSearch, setQuoteSearch] = useState('')
+  const [finderStatus, setFinderStatus] = useState('')
   const [jobLookup, setJobLookup] = useState<'idle'|'searching'|'found'|'notfound'>('idle')
   const [jobs, setJobs] = useState<JobSummary[]>([])
   const [clients, setClients] = useState<ClientSummary[]>([])
@@ -69,7 +95,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
   const [siteAddress, setSiteAddress] = useState('')
   const [lines, setLines] = useState<LineItem[]>([newLine()])
   const [clientView, setClientView] = useState(true)
-  const [gstEnabled, setGstEnabled] = useState(wsId !== 'petlet')
+  const [gstEnabled, setGstEnabled] = useState(true)
   const [discountLabel, setDiscountLabel] = useState('Discount')
   const [discountAmount, setDiscountAmount] = useState(0)
   const [amountPaid, setAmountPaid] = useState(0)
@@ -89,9 +115,6 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
-  const [jobSearch, setJobSearch] = useState('')
-  const [materials, setMaterials] = useState<MaterialSummary[]>([])
-  const [materialsLoading, setMaterialsLoading] = useState(false)
 
   const subtotal = lines.reduce((a, l) => a + l.total, 0)
   const discount = Math.min(Math.max(Number(discountAmount || 0), 0), subtotal)
@@ -105,6 +128,9 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
     if (!user) { setDocLoading(false); setNumLoading(false); return }
     listJobs(user.uid, wsId).then(setJobs)
     listClients(user.uid).then(setClients)
+    getDocs(collection(db, userCollectionPath(user.uid, 'quotes'))).then(snap => {
+      setQuotes(snap.docs.map(d => ({ id: d.id, ...d.data() } as QuoteSummary)))
+    }).catch(err => console.warn('Invoice quote list load failed', err))
     loadBusinessSettings(user.uid).then(settings => {
       const hasBusinessName = Boolean(String(settings.businessName || '').trim())
       setBusinessName(settings.businessName || '')
@@ -113,7 +139,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
       setBusinessPhone(settings.phone || (hasBusinessName ? privateBusinessFallbacks.phone : ''))
       setBusinessEmail(settings.email || (hasBusinessName ? privateBusinessFallbacks.email : ''))
       setBusinessAddress(settings.address || (hasBusinessName ? privateBusinessFallbacks.address : ''))
-      if (!id && wsId !== 'petlet') {
+      if (!id) {
         setPaymentDetails(String(settings.invoiceDefaultPaymentDetails || DEFAULT_INVOICE_PAYMENT_DETAILS).replace(/\n?Min 2 hour callout fee\.?/gi, ''))
         setNotes(settings.invoiceDefaultNotes || DEFAULT_INVOICE_NOTES)
       }
@@ -125,13 +151,14 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
         const d = snap.data()
         setInvoiceNumber(d.invoiceNumber || ''); setStatus(d.status || 'DRAFT')
         setInvoiceDate(d.invoiceDate || today); setDueDate(d.dueDate || '')
-        setLinkedJobId(d.linkedJobId || ''); setLinkedJobNumber(d.linkedJobNumber || '')
+        setLinkedJobId(d.linkedJobId || ''); setLinkedJobNumber(d.linkedJobNumber || ''); setJobSearch(d.linkedJobNumber || '')
         setClientId(d.clientId || d.customerId || '')
-        setLinkedQuoteNumber(d.linkedQuoteNumber || '')
-        setClientName(d.clientName || d.customerName || ''); setClientPhone(d.clientPhone || d.customerPhone || '')
+        setLinkedQuoteNumber(d.linkedQuoteNumber || ''); setQuoteSearch(d.linkedQuoteNumber || '')
+        setLinkedQuoteId(d.linkedQuoteId || d.convertedFromQuote || '')
+        setClientName(d.clientName || d.customerName || ''); setClientSearch(d.clientName || d.customerName || ''); setClientPhone(d.clientPhone || d.customerPhone || '')
         setClientEmail(d.clientEmail || d.customerEmail || ''); setSiteAddress(d.siteAddress || '')
         setLines(d.lines?.length ? d.lines : [newLine()])
-        setGstEnabled(d.gstEnabled ?? wsId !== 'petlet')
+        setGstEnabled(d.gstEnabled ?? true)
         setDiscountLabel(d.discountLabel || 'Discount'); setDiscountAmount(Number(d.discountAmount || 0)); setAmountPaid(d.amountPaid || 0)
         setPaymentMethod(d.paymentMethod || 'Bank Transfer'); setPaymentRef(d.paymentRef || '')
         setPaymentDetails(String(d.paymentDetails || DEFAULT_INVOICE_PAYMENT_DETAILS).replace(/\n?Min 2 hour callout fee\.?/gi, ''))
@@ -160,7 +187,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
     getDoc(doc(db, wsCollectionPath(user.uid, wsId, 'jobs'), prefillJobId)).then(snap => {
       if (!snap.exists()) return
       const d = snap.data()
-      setLinkedJobId(snap.id); setLinkedJobNumber(d.jobNumber || '')
+      setLinkedJobId(snap.id); setLinkedJobNumber(d.jobNumber || ''); setJobSearch(d.jobNumber || '')
       setClientId(d.clientId || d.customerId || '')
       setClientName(d.customerName || ''); setClientPhone(d.customerPhone || '')
       setClientEmail(d.customerEmail || ''); setSiteAddress(d.siteAddress || '')
@@ -168,49 +195,90 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
     })
   }, [user, prefillJobId, wsId, id])
 
+  useEffect(() => {
+    if (!user || !prefillQuoteId || id) return
+    getDoc(doc(db, userCollectionPath(user.uid, 'quotes'), prefillQuoteId)).then(snap => {
+      if (!snap.exists()) return
+      applyQuote({ id: snap.id, ...snap.data() } as QuoteSummary)
+    }).catch(err => {
+      console.warn('Invoice quote prefill failed', err)
+      setFinderStatus('Could not load that quote.')
+    })
+  }, [user, prefillQuoteId, id, wsId])
+
   const selectedClient = clients.find(c => c.id === clientId)
   const clientJobs = selectedClient
     ? jobs.filter(job => matchesClient(job, selectedClient))
     : jobs.filter(job => !clientName || String(job.customerName || '').toLowerCase() === clientName.toLowerCase())
-  const filteredClientJobs = clientJobs.filter(job => {
-    const needle = jobSearch.trim().toLowerCase()
-    if (!needle) return true
-    return [job.jobNumber, job.jobTitle, job.title, job.customerName, job.siteAddress, job.address]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-      .includes(needle)
-  })
 
-  useEffect(() => {
-    if (!user || !linkedJobId) { setMaterials([]); return }
-    setMaterialsLoading(true)
-    listMaterialsForInvoice(user.uid, wsId, linkedJobId, linkedJobNumber)
-      .then(setMaterials)
-      .catch(() => setMaterials([]))
-      .finally(() => setMaterialsLoading(false))
-  }, [user, wsId, linkedJobId, linkedJobNumber])
+  function norm(value: unknown) {
+    return String(value || '').trim().toLowerCase()
+  }
 
-  function importMaterialsToInvoice() {
-    if (!materials.length) return
-    const existing = new Set(lines.map(l => l.materialId).filter(Boolean))
-    const materialLines = materials
-      .filter(m => !existing.has(m.id))
-      .map(m => ({
+  function findClient() {
+    const needle = norm(clientSearch)
+    if (!needle) { setFinderStatus('Type a client name, phone or email first.'); return }
+    const match = clients.find(c => [c.name, c.phone, c.email].some(v => norm(v) === needle))
+      || clients.find(c => [c.name, c.phone, c.email].some(v => norm(v).includes(needle)))
+    if (!match) { setFinderStatus(`No client found for “${clientSearch}”.`); return }
+    pickClient(match.id)
+    setClientSearch(match.name || clientSearch)
+    setFinderStatus(`Client loaded: ${match.name || 'selected client'}.`)
+  }
+
+  function findJob() {
+    const needle = norm(jobSearch)
+    if (!needle) { setFinderStatus('Type a job number or job name first.'); return }
+    const pool = clientJobs.length ? clientJobs : jobs
+    const match = pool.find(j => norm(j.jobNumber) === needle || norm(j.id) === needle)
+      || pool.find(j => [j.jobNumber, j.jobTitle, j.title, j.customerName].some(v => norm(v).includes(needle)))
+    if (!match) { setFinderStatus(`No job found for “${jobSearch}”.`); return }
+    pickJobById(match.id)
+    setJobSearch(match.jobNumber || jobSearch)
+    setFinderStatus(`Job loaded: ${match.jobNumber || match.id}.`)
+  }
+
+  function applyQuote(quote: QuoteSummary) {
+    setLinkedQuoteId(quote.id)
+    setLinkedQuoteNumber(quote.quoteNumber || '')
+    setQuoteSearch(quote.quoteNumber || '')
+    setClientId(quote.clientId || quote.customerId || '')
+    setClientName(quote.clientName || quote.customerName || '')
+    setClientPhone(quote.clientPhone || quote.customerPhone || '')
+    setClientEmail(quote.clientEmail || quote.customerEmail || '')
+    setSiteAddress(quote.siteAddress || '')
+
+    const quoteJobId = quote.linkedJobId || quote.linkedJobIds?.[0] || ''
+    const quoteJob = jobs.find(j => j.id === quoteJobId)
+    setLinkedJobId(quoteJobId)
+    setLinkedJobNumber(quote.linkedJobNumber || quoteJob?.jobNumber || '')
+    setJobSearch(quote.linkedJobNumber || quoteJob?.jobNumber || '')
+    setJobLookup(quoteJobId || quote.linkedJobNumber ? 'found' : 'idle')
+
+    if (Array.isArray(quote.lines) && quote.lines.length) {
+      setLines(quote.lines.map((line: any) => ({
         id: makeLineId(),
-        materialId: m.id,
-        description: [m.description || m.name || 'Material', m.supplier ? `(${m.supplier})` : ''].filter(Boolean).join(' '),
-        qty: 1,
-        unitPrice: materialCustomerAmount(m, 30),
-        lineType: 'material' as const,
-        total: materialCustomerAmount(m, 30),
-      }))
-    if (!materialLines.length) return
-    setLines(prev => {
-      const keep = prev.length === 1 && !prev[0].description && !prev[0].total ? [] : prev
-      return [...keep, ...materialLines]
-    })
+        description: String(line?.description || ''),
+        qty: Number(line?.qty ?? line?.quantity ?? 1) || 0,
+        unitPrice: Number(line?.unitPrice ?? line?.unit_cost ?? line?.unitCost ?? 0) || 0,
+        lineType: ['labour','material','travel','other'].includes(line?.lineType) ? line.lineType : 'other',
+        total: (Number(line?.qty ?? line?.quantity ?? 1) || 0) * (Number(line?.unitPrice ?? line?.unit_cost ?? line?.unitCost ?? 0) || 0),
+      })))
+    }
+    if (typeof quote.gstEnabled === 'boolean') setGstEnabled(quote.gstEnabled)
     setClientView(false)
+    setFinderStatus(`Quote ${quote.quoteNumber || quote.id} loaded. Client, job and line items have been copied into this invoice for adjustment.`)
+  }
+
+  function findQuote() {
+    const needle = norm(quoteSearch || linkedQuoteNumber)
+    if (!needle) { setFinderStatus('Type a quote number first.'); return }
+    const sameWorkspace = quotes.filter(q => !q.workspaceId || q.workspaceId === wsId)
+    const pool = sameWorkspace.length ? sameWorkspace : quotes
+    const match = pool.find(q => norm(q.quoteNumber) === needle || norm(q.id) === needle)
+      || pool.find(q => [q.quoteNumber, q.clientName, q.customerName, q.linkedJobNumber].some(v => norm(v).includes(needle)))
+    if (!match) { setFinderStatus(`No quote found for “${quoteSearch || linkedQuoteNumber}”.`); return }
+    applyQuote(match)
   }
 
   function pickClient(id: string) {
@@ -218,13 +286,13 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
     const client = clients.find(c => c.id === id)
     if (!client) return
     setClientName(client.name || '')
+    setClientSearch(client.name || '')
     setClientPhone(client.phone || '')
     setClientEmail(client.email || '')
     setSiteAddress(client.address || '')
     setLinkedJobId('')
     setLinkedJobNumber('')
     setJobLookup('idle')
-    setJobSearch('')
   }
 
   function pickJobById(jobId: string) {
@@ -237,12 +305,12 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
     }
     setLinkedJobId(job.id)
     setLinkedJobNumber(job.jobNumber || '')
+    setJobSearch(job.jobNumber || '')
     if (!clientId) setClientId((job as any).clientId || (job as any).customerId || '')
     if (!clientName) setClientName(job.customerName || '')
     if (!clientPhone) setClientPhone(job.customerPhone || '')
     if (!clientEmail) setClientEmail(job.customerEmail || '')
     if (!siteAddress) setSiteAddress(job.siteAddress || '')
-    setJobSearch([job.jobNumber, job.jobTitle || job.title, job.customerName].filter(Boolean).join(' - '))
     setJobLookup('found')
   }
 
@@ -285,7 +353,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
         invoiceNumber: finalNumber, workspaceId: wsId, status: paidStatus,
         clientId: client.clientId,
         clientKey: client.clientKey,
-        invoiceDate, dueDate, jobId: linkedJobId, linkedJobId, linkedJobNumber, linkedQuoteNumber,
+        invoiceDate, dueDate, jobId: linkedJobId, linkedJobId, linkedJobNumber, linkedQuoteNumber, linkedQuoteId, convertedFromQuote: linkedQuoteId || null,
         jobTitle: linkedJob?.jobTitle || linkedJob?.title || '',
         clientName, clientPhone, clientEmail, siteAddress,
         customerName: clientName, customerPhone: clientPhone, customerEmail: clientEmail,
@@ -308,7 +376,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
       ])
       if (linkedJobId) await recalcWorkspaceJobTotals(user.uid, wsId, linkedJobId)
       const check = await getDoc(docRef)
-      if (!check.exists()) throw new Error('Invoice did not save online. Please check your internet/Firebase connection.')
+      if (!check.exists()) throw new Error('Invoice did not save online. Please check your internet connection.')
       setSaved(true)
       router.replace('/invoices')
       router.refresh()
@@ -351,12 +419,12 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
 
   async function emailPdf() {
     if (!clientEmail.trim()) { setError('Add the client email before sending.'); return }
-    if (!user) { setError('Sign in with an active subscription before sending email.'); return }
     setEmailing(true); setEmailStatus(''); setError('')
     try {
+      if (!user) throw new Error('Please log in first.')
+      const token = await user.getIdToken()
       const docArgs = getInvoiceDocumentArgs()
       const subject = businessName ? `${businessName} Invoice ${invoiceNumber || numberPreview}` : `Invoice ${invoiceNumber || numberPreview}`
-      const token = await user.getIdToken()
       const res = await fetch('/api/email-document', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ to: clientEmail, subject, message: `Please find attached invoice ${invoiceNumber || numberPreview}.`, filename: `${subject.replace(/[^a-z0-9-_]+/gi, '_')}.pdf`, document: docArgs }),
@@ -371,7 +439,7 @@ export default function InvoiceForm({ wsId, id, prefillJobId, prefillClientId }:
 Please find attached invoice ${invoiceNumber || numberPreview}.
 
 Regards,
-${businessName || 'Demo Property Services'}`)
+${businessName || 'Your Business'}`)
       window.location.href = `mailto:${encodeURIComponent(clientEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${body}`
       setEmailStatus('Email sending is not configured, so an email draft was opened instead. Use Print PDF to save/attach the PDF.')
     } finally { setEmailing(false) }
@@ -424,19 +492,36 @@ ${businessName || 'Demo Property Services'}`)
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Client">
               <select className="wj-field" value={clientId} onChange={e => pickClient(e.target.value)}>
-                <option value="">Select client or type below</option>
+                <option value="">Select client or find below</option>
                 {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
+              <div className="mt-2 flex gap-2">
+                <input list="invoice-client-search" className="wj-field min-w-0 flex-1" placeholder="Find client name / phone / email" value={clientSearch} onChange={e => setClientSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); findClient() } }} />
+                <datalist id="invoice-client-search">{clients.map(c => <option key={c.id} value={c.name}>{[c.phone, c.email].filter(Boolean).join(' · ')}</option>)}</datalist>
+                <button type="button" onClick={findClient} className="wj-btn-secondary shrink-0 px-3"><Search className="h-4 w-4" /> Find</button>
+              </div>
             </Field>
-            <Field label="Search / select job for this client (optional)">
-              <input className="wj-field mb-2" placeholder="Search job number, client, site or title" value={jobSearch} onChange={e => setJobSearch(e.target.value)} />
+            <Field label="Job for this client (optional)">
               <select className={cn('wj-field', jobLookup === 'found' && 'border-green-400/40')} value={linkedJobId} onChange={e => pickJobById(e.target.value)}>
                 <option value="">No job selected</option>
-                {filteredClientJobs.map(j => <option key={j.id} value={j.id}>{j.jobNumber || 'Job'} - {j.jobTitle || j.customerName || 'Untitled'}</option>)}
+                {clientJobs.map(j => <option key={j.id} value={j.id}>{j.jobNumber || 'Job'} - {j.jobTitle || j.customerName || 'Untitled'}</option>)}
               </select>
+              <div className="mt-2 flex gap-2">
+                <input list="invoice-job-search" className="wj-field min-w-0 flex-1 font-mono" placeholder="Find job # or job name" value={jobSearch} onChange={e => setJobSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); findJob() } }} />
+                <datalist id="invoice-job-search">{(clientJobs.length ? clientJobs : jobs).map(j => <option key={j.id} value={j.jobNumber || j.id}>{j.jobTitle || j.customerName || ''}</option>)}</datalist>
+                <button type="button" onClick={findJob} className="wj-btn-secondary shrink-0 px-3"><Search className="h-4 w-4" /> Find</button>
+              </div>
             </Field>
-            <Field label="Quote Number (optional)"><input className="wj-field" placeholder="e.g. Q-1001" value={linkedQuoteNumber} onChange={e => setLinkedQuoteNumber(e.target.value)} /></Field>
+            <Field label="Quote Number (optional)" wide>
+              <div className="flex gap-2">
+                <input list="invoice-quote-search" className="wj-field min-w-0 flex-1 font-mono" placeholder="Find quote # — selecting one prefills this invoice" value={quoteSearch || linkedQuoteNumber} onChange={e => { setQuoteSearch(e.target.value); setLinkedQuoteNumber(e.target.value) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); findQuote() } }} />
+                <datalist id="invoice-quote-search">{quotes.filter(q => !q.workspaceId || q.workspaceId === wsId).map(q => <option key={q.id} value={q.quoteNumber || q.id}>{q.clientName || q.customerName || ''}</option>)}</datalist>
+                <button type="button" onClick={findQuote} className="wj-btn-primary shrink-0 px-3"><Search className="h-4 w-4" /> Find & Prefill</button>
+              </div>
+              <p className="mt-1 text-[11px] text-zinc-500">Loading a quote copies its client, linked job, GST setting and every line item into the invoice. You can then adjust anything before saving.</p>
+            </Field>
           </div>
+          {finderStatus && <p className="mt-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-zinc-300">{finderStatus}</p>}
           {jobLookup === 'found' && <p className="mt-2 flex items-center gap-1 text-xs text-green-400"><CheckCircle2 className="h-3 w-3" /> This invoice will save under {clientName || 'the client'} and job {linkedJobNumber || linkedJobId}.</p>}
         </div>
 
@@ -479,23 +564,6 @@ ${businessName || 'Demo Property Services'}`)
             </div>
           )}
         </div>
-
-        {linkedJobId && wsId !== 'petlet' && (
-          <div className="wj-section border-emerald-400/25 bg-emerald-500/10">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="wj-section-title text-emerald-300">Job Materials</p>
-                <p className="text-xs text-zinc-400">Imports billable materials saved against this job at your recorded cost + markup. Default markup is 30%, and you can change it on each material.</p>
-              </div>
-              <button type="button" onClick={importMaterialsToInvoice} disabled={materialsLoading || materials.length === 0} className="wj-btn-secondary disabled:opacity-40">Import {materials.length || 0} material item(s)</button>
-            </div>
-            {materialsLoading && <p className="mt-2 text-xs text-zinc-400">Checking saved materials…</p>}
-            {!materialsLoading && materials.length > 0 && <div className="mt-3 space-y-2 text-xs text-zinc-300">
-              {materials.slice(0, 6).map(m => <div key={`${m.sourcePath}-${m.id}`} className="flex justify-between gap-3 rounded-lg bg-black/20 px-3 py-2"><span className="truncate">{m.description || m.name || 'Material'}{m.supplier ? ` · ${m.supplier}` : ''}</span><strong className="text-emerald-200">{formatCurrency(materialCustomerAmount(m, 30))}</strong></div>)}
-              {materials.length > 6 && <p className="text-zinc-500">+ {materials.length - 6} more material item(s)</p>}
-            </div>}
-          </div>
-        )}
 
         {/* Line Items - detailed/editing view only */}
         {!clientView && (

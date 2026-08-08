@@ -37,10 +37,10 @@ export default function CustomerHistoryPage() {
     suburb: customerRow?.suburb || '',
   }
 
-  const clientJobs = jobs.data.filter(j => (j.workspaceId || 'my-business') !== 'petlet' && matchesClient(j, client))
-  const clientQuotes = quotes.data.filter(q => (q.workspaceId || 'my-business') !== 'petlet' && matchesClient(q, client))
-  const clientInvoices = invoices.data.filter(inv => (inv.workspaceId || 'my-business') !== 'petlet' && matchesClient(inv, client))
-  const clientAiQuotes = aiQuotes.data.filter(q => (q.workspaceId || 'my-business') !== 'petlet' && matchesClient(q, client))
+  const clientJobs = jobs.data.filter(j => matchesClient(j, client))
+  const clientQuotes = quotes.data.filter(q => matchesClient(q, client))
+  const clientInvoices = invoices.data.filter(inv => matchesClient(inv, client))
+  const clientAiQuotes = aiQuotes.data.filter(q => matchesClient(q, client))
   const unfiledQuotes = clientQuotes.filter(q => !clientJobs.some(job => docBelongsToJob(q, job)))
   const unfiledInvoices = clientInvoices.filter(inv => !clientJobs.some(job => docBelongsToJob(inv, job)))
   const paid = clientInvoices.reduce((sum, inv) => sum + Number(inv.amountPaid || (String(inv.status || '').toUpperCase() === 'PAID' ? inv.total : 0) || 0), 0)

@@ -26,7 +26,99 @@ function makeClientId(prefix = 'item') {
 
 const disclaimer = 'Please note: this is a quote estimate based on the information provided. Final pricing may vary depending on access, materials, job scope, and anything found on inspection. You will be informed of any changes before work begins or before any additional work is carried out.'
 
+
 type PhotoPreview = { name: string; size: number; preview: string }
+
+type QuoteLineItem = {
+  item?: unknown
+  qty?: unknown
+  rate?: unknown
+  low?: unknown
+  high?: unknown
+}
+
+function asFiniteNumber(value: unknown, fallback = 0) {
+  const n = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(n) ? n : fallback
+}
+
+function objectToReadableText(value: Record<string, unknown>) {
+  const preferredKeys = ['item', 'name', 'material', 'description', 'label', 'title']
+  const primary = preferredKeys
+    .map(key => value[key])
+    .find(v => typeof v === 'string' && v.trim())
+
+  const extras: string[] = []
+  const qty = value.quantity ?? value.qty
+  const cost = value.cost ?? value.price ?? value.estimate ?? value.amount
+
+  if (qty !== undefined && qty !== null && String(qty).trim()) extras.push(`Qty: ${String(qty)}`)
+  if (cost !== undefined && cost !== null && String(cost).trim()) extras.push(`Cost: ${String(cost)}`)
+
+  if (primary) {
+    return [String(primary).trim(), ...extras].join(' — ')
+  }
+
+  const fallbackParts = Object.entries(value)
+    .filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))
+    .map(([key, v]) => `${key}: ${String(v)}`)
+
+  return fallbackParts.join(' — ')
+}
+
+function toReadableText(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value.trim()
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) {
+    return value
+      .map(toReadableText)
+      .filter(Boolean)
+      .join('\n')
+  }
+  if (typeof value === 'object') return objectToReadableText(value as Record<string, unknown>)
+  return String(value)
+}
+
+function normalizeTextList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(toReadableText).filter(Boolean)
+  const text = toReadableText(value)
+  return text ? [text] : []
+}
+
+function safeLocalArray(key: string): any[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(key) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function normalizeDraftShape(value: any) {
+  if (!value || typeof value !== 'object') return value
+
+  return {
+    ...value,
+    scope: toReadableText(value.scope),
+    materials: normalizeTextList(value.materials),
+    questions: normalizeTextList(value.questions),
+    risks: normalizeTextList(value.risks),
+    labourSteps: normalizeTextList(value.labourSteps),
+    clientMessage: toReadableText(value.clientMessage),
+    lineItems: Array.isArray(value.lineItems)
+      ? value.lineItems.map((row: QuoteLineItem) => ({
+          ...row,
+          item: toReadableText(row?.item) || 'Quote item',
+          qty: toReadableText(row?.qty) || '1',
+          rate: asFiniteNumber(row?.rate, 0),
+          low: asFiniteNumber(row?.low, 0),
+          high: asFiniteNumber(row?.high ?? row?.low, 0),
+        }))
+      : [],
+  }
+}
 
 export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { wsId?: WorkspaceId; prefillJobId?: string }) {
   const user = useFirebaseUser()
@@ -49,38 +141,55 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
 
   useEffect(() => {
     if (!user) return
-    listJobs(user.uid, wsId).then(setJobs)
-    loadBusinessSettings(user.uid).then(settings => setBusinessName(settings.businessName || '')).catch(err => console.warn('Quote estimator settings load failed', err))
+    listJobs(user.uid, wsId)
+      .then(setJobs)
+      .catch(err => {
+        console.warn('Quote estimator job list load failed', err)
+        setJobs([])
+      })
+    loadBusinessSettings(user.uid)
+      .then(settings => setBusinessName(settings.businessName || ''))
+      .catch(err => console.warn('Quote estimator settings load failed', err))
   }, [user, wsId])
 
   useEffect(() => {
     if (!user || !prefillJobId) return
-    getDoc(doc(db, wsCollectionPath(user.uid, wsId, 'jobs'), prefillJobId)).then(snap => {
-      if (!snap.exists()) return
-      const job = snap.data()
-      setLinkedJobId(snap.id)
-      setLinkedJobNumber(job.jobNumber || '')
-      setForm(prev => ({
-        ...prev,
-        customerName: job.customerName || prev.customerName,
-        phone: job.customerPhone || prev.phone,
-        address: job.siteAddress || prev.address,
-        jobType: job.jobTitle || prev.jobType,
-        description: job.jobDescription || prev.description,
-      }))
-      setJobLookup('found')
-    })
+    getDoc(doc(db, wsCollectionPath(user.uid, wsId, 'jobs'), prefillJobId))
+      .then(snap => {
+        if (!snap.exists()) return
+        const job = snap.data()
+        setLinkedJobId(snap.id)
+        setLinkedJobNumber(job.jobNumber || '')
+        setForm(prev => ({
+          ...prev,
+          customerName: job.customerName || prev.customerName,
+          phone: job.customerPhone || prev.phone,
+          address: job.siteAddress || prev.address,
+          jobType: job.jobTitle || prev.jobType,
+          description: job.jobDescription || prev.description,
+        }))
+        setJobLookup('found')
+      })
+      .catch(err => {
+        console.warn('Quote estimator prefill job load failed', err)
+        setJobLookup('notfound')
+      })
   }, [user, wsId, prefillJobId])
 
   async function lookupJob() {
     if (!user || !linkedJobNumber.trim()) return
     setJobLookup('searching')
-    const job = await findJobByNumber(user.uid, wsId, linkedJobNumber)
-    if (!job) {
+    try {
+      const job = await findJobByNumber(user.uid, wsId, linkedJobNumber)
+      if (!job) {
+        setJobLookup('notfound')
+        return
+      }
+      pickJob(job)
+    } catch (err) {
+      console.warn('Quote estimator job lookup failed', err)
       setJobLookup('notfound')
-      return
     }
-    pickJob(job)
   }
 
   function pickJob(job: JobSummary) {
@@ -100,13 +209,29 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
 
   async function addPhotos(files: FileList | null) {
     if (!files?.length) return
-    const next = await Promise.all(Array.from(files).slice(0, 8).map(file => new Promise<PhotoPreview>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve({ name: file.name, size: file.size, preview: String(reader.result || '') })
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(file)
-    })))
-    setPhotos(prev => [...prev, ...next].slice(0, 8))
+    setError('')
+
+    const remaining = Math.max(0, 8 - photos.length)
+    const selected = Array.from(files).slice(0, remaining)
+    const oversized = selected.filter(file => file.size > 10 * 1024 * 1024)
+
+    if (oversized.length) {
+      setError('Each photo must be 10 MB or smaller.')
+      return
+    }
+
+    try {
+      const next = await Promise.all(selected.map(file => new Promise<PhotoPreview>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve({ name: file.name, size: file.size, preview: String(reader.result || '') })
+        reader.onerror = () => reject(reader.error || new Error(`Could not read ${file.name}`))
+        reader.readAsDataURL(file)
+      })))
+      setPhotos(prev => [...prev, ...next].slice(0, 8))
+    } catch (err: any) {
+      console.error('Quote estimator photo load failed', err)
+      setError(err?.message || 'One or more photos could not be loaded.')
+    }
   }
 
   async function generate(e: React.FormEvent) {
@@ -119,11 +244,13 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
       const res = await fetch('/api/ai-rough-quote', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) })
       if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || 'Estimator is unavailable.') }
       const json = await res.json()
-      setDraft(recalculateDraft(json, form))
+      setDraft(recalculateDraft(normalizeDraftShape(json), form))
       setQuoteNumber(prev => prev || nextQuoteNumber())
-    } catch {
-      setDraft(recalculateDraft(fallbackDraft(payload), form))
+    } catch (err: any) {
+      console.warn('AI quote estimator request failed; using local estimator', err)
+      setDraft(recalculateDraft(normalizeDraftShape(fallbackDraft(payload)), form))
       setQuoteNumber(prev => prev || nextQuoteNumber())
+      setError(`${err?.message || 'AI estimator unavailable.'} A local estimate was generated instead.`)
     } finally { setLoading(false) }
   }
 
@@ -142,10 +269,10 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
         : { clientId: '', clientKey: '' }
       const payload = { quoteNumber: quoteNumber || nextQuoteNumber(), workspaceId: wsId, linkedJobId, linkedJobNumber, clientId: client.clientId, clientKey: client.clientKey, ...form, photoCount: photos.length, photoSummary, ...draft, disclaimer, status: 'draft', createdAt: new Date().toISOString(), updatedAtText: new Date().toISOString() }
       if (typeof window !== 'undefined') {
-        const rows = JSON.parse(window.localStorage.getItem('the_accountant_ai_rough_quotes_v1') || '[]')
+        const rows = safeLocalArray('the_accountant_ai_rough_quotes_v1')
         window.localStorage.setItem('the_accountant_ai_rough_quotes_v1', JSON.stringify([{ ...payload, localId: `ai-${Date.now()}` }, ...rows]))
       }
-      setSaved(user ? 'Saved locally. Syncing to your account…' : 'Saved locally. Sign in to sync to Firebase.')
+      setSaved(user ? 'Saved locally. Syncing to your account…' : 'Saved locally. Sign in to sync to your account.')
       if (user) {
         ;(async () => {
           try {
@@ -157,10 +284,10 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
             if (client.clientId) {
               await setDoc(doc(db, 'users', user.uid, 'customers', client.clientId, 'aiRoughQuotes', result.id), { ...payload, aiRoughQuoteId: result.id, updatedAt: serverTimestamp() }, { merge: true })
             }
-            setSaved(result.timedOut ? 'Saved locally. cloud sync timed out but your draft is safe here.' : 'Saved locally and to Firebase.')
+            setSaved(result.timedOut ? 'Saved locally. Cloud sync timed out but your draft is safe here.' : 'Saved locally and to your account.')
           } catch (cloudErr) {
             console.error('Quote estimator cloud sync failed, local copy kept', cloudErr)
-            setSaved('Saved locally. cloud sync failed, but your draft is safe here.')
+            setSaved('Saved locally. Cloud sync failed, but your draft is safe here.')
           }
         })()
       }
@@ -200,7 +327,7 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
     if (!user) { setError('Sign in first so the quote can be saved online.'); return }
     setSaved(''); setError('')
     try {
-      const formalQuoteNumber = await nextNumber(user.uid, 'my-business', 'quote')
+      const formalQuoteNumber = await nextNumber(user.uid, wsId, 'quote')
       const quoteRef = doc(collection(db, userCollectionPath(user.uid, 'quotes')))
       const lineItems = (Array.isArray(draft.lineItems) ? draft.lineItems : []).map((row: any) => {
         const label = String(row.item || '').toLowerCase()
@@ -211,7 +338,7 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
         const qty = isLabour ? Number(draft.labourHoursHigh || draft.labourHoursLow || 1) : 1
         const unitPrice = isLabour ? Number(form.hourlyRate || row.rate || 70) : high
         return {
-          id: makeClientId('photo'),
+          id: makeClientId('line'),
           description: row.item || 'Quote item',
           qty,
           unitPrice,
@@ -283,7 +410,7 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
   function printDraft() {
     if (!draft || typeof window === 'undefined') return
     const safe = (value: any) => String(value ?? '').replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as any)[ch])
-    const rows = (draft.lineItems || []).map((row: any) => `<tr><td>${safe(row.item)}</td><td>${safe(row.qty)}</td><td>${formatCurrency(Number(row.rate || 0))}</td><td>${formatCurrency(Number(row.low || 0))} - ${formatCurrency(Number(row.high || 0))}</td></tr>`).join('')
+    const rows = (Array.isArray(draft.lineItems) ? draft.lineItems : []).map((row: any) => `<tr><td>${safe(toReadableText(row.item))}</td><td>${safe(toReadableText(row.qty))}</td><td>${formatCurrency(asFiniteNumber(row.rate, 0))}</td><td>${formatCurrency(asFiniteNumber(row.low, 0))} - ${formatCurrency(asFiniteNumber(row.high ?? row.low, 0))}</td></tr>`).join('')
     const win = window.open('', '_blank', 'width=900,height=1000')
     if (!win) return
     win.document.write(`<!doctype html><html><head><title>${safe(quoteNumber || estimatorTitle)}</title><style>body{font-family:Arial,sans-serif;color:#111;margin:32px}h1{margin:0}.muted{color:#555}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}.box{border:1px solid #ddd;border-radius:10px;padding:12px}table{width:100%;border-collapse:collapse;margin:18px 0}th,td{border:1px solid #ddd;padding:9px;text-align:left}th{background:#f3f3f3}.total{font-size:22px;font-weight:700}.small{font-size:12px;color:#555;white-space:pre-line}</style></head><body><h1>${safe(estimatorTitle)}</h1><p class="muted">${safe(quoteNumber || '')}</p><div class="grid"><div class="box"><b>Client</b><br>${safe(form.customerName)}<br>${safe(form.phone)}<br>${safe(form.address)}</div><div class="box"><b>Job</b><br>${safe(form.jobType)}<br>${safe(draft.complexity || '')}<br>${safe(draft.labourHoursLow)}-${safe(draft.labourHoursHigh)} hrs estimated</div></div><p><b>Scope:</b><br>${safe(draft.scope)}</p><table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Estimate</th></tr></thead><tbody>${rows}</tbody></table><p class="total">Estimate: ${formatCurrency(draft.priceLow)} - ${formatCurrency(draft.priceHigh)}</p><p><b>Client message</b></p><p>${safe(draft.clientMessage)}</p><p class="small">${safe(disclaimer)}</p></body></html>`)
@@ -340,7 +467,7 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
       <div className="grid sm:grid-cols-4 gap-3"><Info label="Low" value={formatCurrency(draft.priceLow)} /><Info label="High" value={formatCurrency(draft.priceHigh)} /><Info label="Labour" value={`${draft.labourHoursLow ?? 0}-${draft.labourHoursHigh ?? 0} hrs`} /><Info label="Complexity" value={draft.complexity || '—'} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><label><span className="wj-label">Low hrs</span><input className="wj-input" type="number" step="0.25" value={draft.labourHoursLow ?? 0} onChange={e => updateDraftField('labourHoursLow', Number(e.target.value))} /></label><label><span className="wj-label">High hrs</span><input className="wj-input" type="number" step="0.25" value={draft.labourHoursHigh ?? 0} onChange={e => updateDraftField('labourHoursHigh', Number(e.target.value))} /></label><label><span className="wj-label">Low total</span><input className="wj-input" type="number" step="0.01" value={draft.priceLow ?? 0} onChange={e => setDraft((d:any) => ({ ...d, priceLow: Number(e.target.value) }))} /></label><label><span className="wj-label">High total</span><input className="wj-input" type="number" step="0.01" value={draft.priceHigh ?? 0} onChange={e => setDraft((d:any) => ({ ...d, priceHigh: Number(e.target.value) }))} /></label></div>
       {Array.isArray(draft.lineItems) && <div><div className="mb-2 flex items-center justify-between gap-3"><h3 className="font-semibold">Editable estimate breakdown</h3><button type="button" className="wj-btn-secondary text-xs" onClick={addLineItem}>Add item</button></div><div className="space-y-3">{draft.lineItems.map((row: any, index: number) => <div key={`${row.item}-${index}`} className="rounded-xl border border-zinc-800 p-3"><div className="grid gap-2 sm:grid-cols-[1.4fr_.7fr_.7fr_.7fr_.7fr_auto]"><input className="wj-input" value={row.item || ''} onChange={e => updateLineItem(index, 'item', e.target.value)} /><input className="wj-input" value={row.qty || ''} onChange={e => updateLineItem(index, 'qty', e.target.value)} /><input className="wj-input" type="number" step="0.01" value={row.rate ?? 0} onChange={e => updateLineItem(index, 'rate', Number(e.target.value))} /><input className="wj-input" type="number" step="0.01" value={row.low ?? 0} onChange={e => updateLineItem(index, 'low', Number(e.target.value))} /><input className="wj-input" type="number" step="0.01" value={row.high ?? 0} onChange={e => updateLineItem(index, 'high', Number(e.target.value))} /><button type="button" className="wj-btn-secondary" onClick={() => removeLineItem(index)}>Remove</button></div><p className="mt-1 text-xs text-zinc-500">Item / qty / rate / low / high</p></div>)}</div></div>}
-      <Box title="Scope" text={draft.scope} /><Box title="Materials" text={Array.isArray(draft.materials) ? draft.materials.join('\n') : draft.materials} /><Box title="Questions to ask" text={Array.isArray(draft.questions) ? draft.questions.join('\n') : draft.questions} /><Box title="Risks / unknowns" text={Array.isArray(draft.risks) ? draft.risks.join('\n') : draft.risks} />
+      <Box title="Scope" text={draft.scope} /><Box title="Materials" text={draft.materials} /><Box title="Questions to ask" text={draft.questions} /><Box title="Risks / unknowns" text={draft.risks} />
       <label><span className="wj-label">Client message — editable</span><textarea className="wj-input min-h-40" value={draft.clientMessage || ''} onChange={e => setDraft((d:any) => ({ ...d, clientMessage: e.target.value }))} /></label>
       <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">{disclaimer}</div>
       <div className="flex flex-wrap gap-2"><button type="button" onClick={saveDraft} className="wj-btn-primary"><Save className="h-4 w-4" /> Save draft</button><button type="button" onClick={printDraft} className="wj-btn-secondary"><Printer className="h-4 w-4" /> Print / Save PDF</button><button type="button" onClick={createFormalQuote} className="wj-btn-secondary">Import to Quote</button></div>{saved && <span className="text-green-300 ml-3 text-sm">{saved}</span>}{error && <p className="mt-2 text-sm text-red-300">{error}</p>}
@@ -348,7 +475,10 @@ export default function AIQuotePage({ wsId = 'my-business', prefillJobId }: { ws
   </div>
 }
 function Info({ label, value }: { label: string, value: string }) { return <div className="bg-wj-elevated rounded-lg p-3"><p className="text-xs text-wj-muted">{label}</p><p className="font-semibold">{value}</p></div> }
-function Box({ title, text }: { title: string, text: string }) { return <div><h3 className="font-semibold mb-1">{title}</h3><p className="whitespace-pre-line text-sm text-wj-subtle">{text || '—'}</p></div> }
+function Box({ title, text }: { title: string, text: unknown }) {
+  const display = toReadableText(text)
+  return <div><h3 className="font-semibold mb-1">{title}</h3><p className="whitespace-pre-line text-sm text-wj-subtle">{display || '—'}</p></div>
+}
 function nextQuoteNumber() {
   if (typeof window === 'undefined') return `QE-${Date.now()}`
   const key = 'the_accountant_quote_estimator_counter_v1'
@@ -359,19 +489,48 @@ function nextQuoteNumber() {
 
 function recalculateDraft(draft: any, form: any) {
   if (!draft) return draft
-  const hourly = Number(form.hourlyRate || 0)
-  const lowHours = Math.max(0, Number(draft.labourHoursLow || 0))
-  const highHours = Math.max(lowHours, Number(draft.labourHoursHigh || lowHours))
-  let lineItems = Array.isArray(draft.lineItems) ? draft.lineItems.map((row: any) => ({ ...row })) : []
-  lineItems = lineItems.map((row: any) => {
-    if (String(row.item || '').toLowerCase().includes('labour')) {
-      return { ...row, qty: `${lowHours}-${highHours} hrs`, rate: hourly, low: Math.round(lowHours * hourly), high: Math.round(highHours * hourly) }
+
+  const normalized = normalizeDraftShape(draft)
+  const hourly = Math.max(0, asFiniteNumber(form.hourlyRate, 0))
+  const lowHours = Math.max(0, asFiniteNumber(normalized.labourHoursLow, 0))
+  const highHours = Math.max(lowHours, asFiniteNumber(normalized.labourHoursHigh, lowHours))
+
+  const lineItems = (Array.isArray(normalized.lineItems) ? normalized.lineItems : []).map((row: any) => {
+    const label = toReadableText(row.item)
+    if (label.toLowerCase().includes('labour')) {
+      return {
+        ...row,
+        item: label || 'Labour',
+        qty: `${lowHours}-${highHours} hrs`,
+        rate: hourly,
+        low: Math.round(lowHours * hourly),
+        high: Math.round(highHours * hourly),
+      }
     }
-    return { ...row, low: Number(row.low || 0), high: Number(row.high ?? row.low ?? 0), rate: Number(row.rate || 0) }
+
+    const low = Math.max(0, asFiniteNumber(row.low, 0))
+    const high = Math.max(low, asFiniteNumber(row.high ?? row.low, low))
+    return {
+      ...row,
+      item: label || 'Quote item',
+      qty: toReadableText(row.qty) || '1',
+      low,
+      high,
+      rate: Math.max(0, asFiniteNumber(row.rate, 0)),
+    }
   })
-  const priceLow = Math.round(lineItems.reduce((sum: number, row: any) => sum + Number(row.low || 0), 0))
-  const priceHigh = Math.round(lineItems.reduce((sum: number, row: any) => sum + Number(row.high ?? row.low ?? 0), 0))
-  return { ...draft, labourHoursLow: lowHours, labourHoursHigh: highHours, lineItems, priceLow, priceHigh }
+
+  const priceLow = Math.round(lineItems.reduce((sum: number, row: any) => sum + asFiniteNumber(row.low, 0), 0))
+  const priceHigh = Math.round(lineItems.reduce((sum: number, row: any) => sum + asFiniteNumber(row.high ?? row.low, 0), 0))
+
+  return {
+    ...normalized,
+    labourHoursLow: lowHours,
+    labourHoursHigh: highHours,
+    lineItems,
+    priceLow,
+    priceHigh,
+  }
 }
 
 function fallbackDraft(form: any) {

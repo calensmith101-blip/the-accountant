@@ -31,9 +31,9 @@ export default function HomePage() {
             <h2 className="mt-4 text-xl font-black">How access works</h2>
             <div className="mt-4 space-y-3 text-sm leading-6 text-zinc-400">
               <p><strong className="text-white">No login:</strong> demo mode with fake sample data.</p>
-              <p><strong className="text-white">Logged in but unpaid:</strong> demo mode with upgrade prompts only.</p>
+              <p><strong className="text-white">Logged in but unpaid:</strong> subscription and billing screen.</p>
               <p><strong className="text-white">Paid:</strong> full app unlocks and data saves to that user account.</p>
-              <p><strong className="text-white">Unpaid after grace:</strong> saved data is locked, not deleted, until billing is fixed.</p>
+              <p><strong className="text-white">Unpaid after grace:</strong> full access pauses, but saved data is not deleted.</p>
             </div>
           </div>
         </div>

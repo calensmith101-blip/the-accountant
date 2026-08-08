@@ -7,24 +7,20 @@ import { db, userCollectionPath } from '@/lib/firebase/client'
 import { useFirebaseUser, useUserCollection } from '@/lib/firebase/hooks'
 import { formatCurrency } from '@/lib/finance'
 import { cn, statusColor } from '@/lib/utils'
-import { useWorkspace } from '@/lib/WorkspaceContext'
 
 export default function InvoicesPage() {
   const user = useFirebaseUser()
-  const { wsId, workspace } = useWorkspace()
   const { data: invoices, loading, error } = useUserCollection<any>('invoices', 'invoiceDate')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
-  const [showAll, setShowAll] = useState(false)
 
   const filtered = useMemo(() => {
     let rows = invoices
     if (statusFilter !== 'all') rows = rows.filter(i => i.status === statusFilter)
-    if (!showAll) rows = rows.filter(i => (i.workspaceId || 'my-business') === wsId)
     const needle = search.trim().toLowerCase()
     if (needle) rows = rows.filter(i => JSON.stringify(i).toLowerCase().includes(needle))
     return rows
-  }, [invoices, statusFilter, showAll, wsId, search])
+  }, [invoices, statusFilter, search])
 
   const totalOwing = filtered.reduce((a, i) => a + Number(i.balanceOwing || 0), 0)
   const totalPaid = filtered.filter(i => i.status === 'PAID').reduce((a, i) => a + Number(i.total || 0), 0)
@@ -46,7 +42,7 @@ export default function InvoicesPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-3xl font-black tracking-tight">Invoices</h1>
-          <p className="mt-1 text-sm text-zinc-400">Invoices for {workspace.label}. Use Combined only when you intentionally want to view every business.</p>
+          <p className="mt-1 text-sm text-zinc-400">Standalone invoices across both workspaces.</p>
         </div>
         <Link href="/invoices/new" className="wj-btn-primary sm:self-center"><Plus className="h-4 w-4" /> New Invoice</Link>
       </div>
@@ -68,7 +64,6 @@ export default function InvoicesPage() {
             <button key={f} onClick={() => setStatusFilter(f)} className={cn('rounded-xl border px-3 py-2 text-xs font-bold transition', statusFilter === f ? 'border-amber-400/40 bg-amber-400/15 text-amber-200' : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white')}>{f === 'all' ? 'All' : f.replace('_', ' ')}</button>
           ))}
         </div>
-        <button onClick={() => setShowAll(v => !v)} className={cn('rounded-xl border px-3 py-2 text-xs font-bold transition', showAll ? 'border-violet-400/40 bg-violet-400/15 text-violet-200' : 'border-white/10 bg-white/5 text-zinc-400')}>{showAll ? 'Showing combined' : workspace.label}</button>
       </div>
 
       {error && <div className="rounded-2xl border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-200">{error}</div>}
@@ -85,7 +80,6 @@ export default function InvoicesPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-sm font-bold text-amber-300">{inv.invoiceNumber || '—'}</span>
                   <span className={cn('wj-badge', statusColor[inv.status] ?? '')}>{inv.status?.replace('_',' ')}</span>
-                  {inv.workspaceId === 'petlet' && <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-bold text-cyan-300">PetLet</span>}
                   {inv.linkedJobNumber && <span className="text-[10px] text-zinc-500">Job: {inv.linkedJobNumber}</span>}
                 </div>
                 <p className="mt-1 font-bold">{inv.clientName || inv.customerName || '—'}</p>

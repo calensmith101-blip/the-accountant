@@ -1,5 +1,10 @@
-import NewQuotePage from '@/components/quotes/NewQuotePage'
-export default async function Page({ searchParams }: { searchParams: Promise<{ jobId?: string; clientId?: string }> }) {
+export const dynamic = 'force-dynamic'
+
+import QuoteForm from '@/components/quotes/QuoteForm'
+import { isValidWorkspace } from '@/lib/workspaces'
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ jobId?: string; clientId?: string; wsId?: string }> }) {
   const params = await searchParams
-  return <NewQuotePage jobId={params.jobId} clientId={params.clientId}/>
+  const wsId = params.wsId && isValidWorkspace(params.wsId) ? params.wsId : 'my-business'
+  return <QuoteForm wsId={wsId} prefillJobId={params.jobId} prefillClientId={params.clientId} />
 }
